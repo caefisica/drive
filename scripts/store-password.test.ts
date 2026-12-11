@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { verifyPassword } from "../src/services/crypto";
 import { optionsFromArgs, storePassword, type StorePasswordOptions } from "./store-password";
-import { DEV_KV_ID, readDevKv, readLocalKv } from "./test-support";
+import { migrateLocalD1, storedPasswords } from "./test-support";
 
 const drives = JSON.stringify([
   { name: "my", kind: "my_drive", rootId: "root" },
@@ -13,14 +13,6 @@ const drives = JSON.stringify([
 ]);
 
 let persistDir: string;
-
-beforeEach(() => {
-  persistDir = mkdtempSync(join(tmpdir(), "store-password-"));
-});
-
-afterEach(() => {
-  rmSync(persistDir, { recursive: true, force: true });
-});
 
 function store(options: Partial<StorePasswordOptions> = {}) {
   return storePassword({
@@ -32,49 +24,47 @@ function store(options: Partial<StorePasswordOptions> = {}) {
   });
 }
 
-function storedHash(key: string): Promise<string | null> {
-  return readDevKv(persistDir, key);
-}
-
 // Each write and read starts Wrangler, which takes seconds.
 describe("storePassword", { timeout: 120_000 }, () => {
+  beforeEach(() => {
+    persistDir = mkdtempSync(join(tmpdir(), "store-password-"));
+    migrateLocalD1(persistDir);
+  });
+
+  afterEach(() => {
+    rmSync(persistDir, { recursive: true, force: true });
+  });
+
   it("stores a hash of the password under the drive's configured root id", async () => {
     const stored = await store({ driveIdx: 1 });
 
-    expect(stored).toEqual({ key: "passwd:1:SHARED_DRIVE_ID", location: "local KV" });
+    expect(stored).toEqual({
+      driveIdx: 1,
+      folderId: "SHARED_DRIVE_ID",
+      location: "the local database",
+    });
 
-    const hash = await storedHash("passwd:1:SHARED_DRIVE_ID");
-    expect(hash).not.toBeNull();
-    expect(await verifyPassword("secret", hash!)).toBe(true);
-    expect(await verifyPassword("wrong", hash!)).toBe(false);
+    const [row] = storedPasswords(persistDir);
+    expect(row).toMatchObject({ driveIdx: 1, folderId: "SHARED_DRIVE_ID" });
+    expect(await verifyPassword("secret", row.hash)).toBe(true);
+    expect(await verifyPassword("wrong", row.hash)).toBe(false);
   });
 
-  it("writes the KV namespace that void.lock.json names, which is the one vp dev serves", async () => {
-    expect(DEV_KV_ID).not.toBe("local");
+  it("locks the folder it is given and nothing else, whatever its id holds", async () => {
+    await store({ driveIdx: 1, folderId: "it's'); DROP TABLE folder_passwords; --" });
 
-    const { key } = await store();
-
-    expect(await storedHash(key)).toMatch(/^pbkdf2:/);
-    expect(readLocalKv(persistDir, "local", key)).toBeNull();
-  });
-
-  it("locks the folder it is given and nothing else", async () => {
-    const { key } = await store({ driveIdx: 1, folderId: "1BxiMVs0XRA5nFMdKvBd" });
-
-    expect(key).toBe("passwd:1:1BxiMVs0XRA5nFMdKvBd");
-    expect(await storedHash(key)).toMatch(/^pbkdf2:/);
-    expect(await storedHash("passwd:1:SHARED_DRIVE_ID")).toBeNull();
+    expect(storedPasswords(persistDir).map((row) => row.folderId)).toEqual([
+      "it's'); DROP TABLE folder_passwords; --",
+    ]);
   });
 
   it("replaces the password of a folder that already has one", async () => {
     await store();
-    const first = await storedHash("passwd:0:root");
-
     await store({ password: "another" });
 
-    const second = await storedHash("passwd:0:root");
-    expect(second).not.toBe(first);
-    expect(await verifyPassword("another", second!)).toBe(true);
+    const rows = storedPasswords(persistDir);
+    expect(rows.map((row) => [row.driveIdx, row.folderId])).toEqual([[0, "root"]]);
+    expect(await verifyPassword("another", rows[0].hash)).toBe(true);
   });
 
   it("refuses a drive that is not configured", async () => {
@@ -92,15 +82,13 @@ describe("optionsFromArgs", () => {
       driveIdx: 1,
       password: "secret",
       folderId: "abc",
-      remote: undefined,
+      remote: false,
       persistTo: undefined,
     });
   });
 
   it("reads a remote target", () => {
-    expect(
-      parse("--drive", "0", "--password", "s", "--remote", "--namespace-id", "ns").remote,
-    ).toEqual({ namespaceId: "ns" });
+    expect(parse("--drive", "0", "--password", "s", "--remote").remote).toBe(true);
   });
 
   it("keeps a password that starts with dashes", () => {
@@ -135,6 +123,7 @@ describe("optionsFromArgs", () => {
     ["a stray value", ["extra"], "unknown argument extra"],
     ["a single-dash flag", ["-d", "1"], "unknown argument -d"],
     ["a repeated flag", ["--drive", "1"], "--drive was given twice"],
+    ["the old KV namespace flag", ["--namespace-id", "ns"], "unknown argument --namespace-id"],
   ])("refuses %s instead of ignoring it", (_, extra, message) => {
     expect(() => parse("--drive", "0", "--password", "secret", ...extra)).toThrow(message);
   });
@@ -143,29 +132,9 @@ describe("optionsFromArgs", () => {
     expect(() => parse("--drive", "0")).toThrow("--password is required");
   });
 
-  it("refuses a namespace id without --remote instead of writing the local KV", () => {
-    expect(() => parse("--drive", "0", "--password", "s", "--namespace-id", "ns")).toThrow(
-      "only applies with --remote",
-    );
-  });
-
-  it("refuses --remote without a namespace id", () => {
-    expect(() => parse("--drive", "0", "--password", "s", "--remote")).toThrow("--namespace-id");
-  });
-
   it("refuses a local directory with --remote", () => {
-    expect(() =>
-      parse(
-        "--drive",
-        "0",
-        "--password",
-        "s",
-        "--remote",
-        "--namespace-id",
-        "ns",
-        "--persist-to",
-        "x",
-      ),
-    ).toThrow("only applies to the local KV");
+    expect(() => parse("--drive", "0", "--password", "s", "--remote", "--persist-to", "x")).toThrow(
+      "only applies to the local database",
+    );
   });
 });

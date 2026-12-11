@@ -11,7 +11,7 @@ audio seek. Search finds files by name across all drives.
 /0/                       first drive, root folder
 /0/Lectures/week-1/       a folder
 /0/Lectures/week-1/a.mp4  a file, shown in the video player
-/api/search?q=week        files whose name contains "week"
+/search?q=week            files whose name contains "week"
 ```
 
 ## Run it

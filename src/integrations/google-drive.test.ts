@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { getRootId, listDriveFolder, resolveFolderId } from "./google-drive";
+import { getAccessToken, listDriveFolder, resolveFolderId } from "./google-drive";
 import { FakeDrive, file } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 
@@ -75,52 +75,64 @@ afterEach(async () => {
 });
 
 describe("resolveFolderId", () => {
-  it("resolves the root alias to the real ID and caches it for the drive", async () => {
-    expect(await resolveFolderId(0, "root", env)).toBe("0ARealRoot");
+  it("asks Google for the real ID behind the root alias", async () => {
     expect(await resolveFolderId(0, "root", env)).toBe("0ARealRoot");
 
     expect(filesRootCalls()).toHaveLength(1);
-    expect(await env.KV.get("rootid:0")).toBe("0ARealRoot");
-  });
-
-  it("keeps one root ID per drive index", async () => {
-    await env.KV.put("rootid:1", "other-root");
-
-    expect(await resolveFolderId(0, "root", env)).toBe("0ARealRoot");
-    expect(await resolveFolderId(1, "root", env)).toBe("other-root");
   });
 
   it.each([
     ["a shared drive", 1, "team-id"],
     ["a folder drive", 2, "folder-id"],
     ["a folder inside My Drive", 0, "some-folder"],
-  ])("returns the ID of %s as it is, without asking Google or writing KV", async (_, idx, id) => {
+  ])("returns the ID of %s as it is, without asking Google", async (_, idx, id) => {
     expect(await resolveFolderId(idx, id, env)).toBe(id);
 
     expect(upstream).not.toHaveBeenCalled();
-    expect((await env.KV.list()).keys).toEqual([]);
   });
 
-  it("throws and caches nothing when Google refuses the lookup", async () => {
+  it("throws when Google refuses the lookup", async () => {
     stubGoogle(403);
 
     await expect(resolveFolderId(0, "root", env)).rejects.toThrow("Root folder lookup failed: 403");
-    expect(await env.KV.get("rootid:0")).toBeNull();
   });
 });
 
-describe("getRootId", () => {
-  it("answers null for the root alias until the root ID is stored, and never asks Google", async () => {
-    expect(await getRootId(0, "root", env)).toBeNull();
+describe("getAccessToken", () => {
+  // A refresh token no other test used, so this isolate holds no token for it yet.
+  function freshDrive(refreshToken: string) {
+    return { ...env, DRIVES: JSON.stringify([{ ...drives[0], refreshToken }]) } as typeof env;
+  }
 
-    await env.KV.put("rootid:0", "0ARealRoot");
+  function refreshCalls() {
+    return upstream.mock.calls.filter(([url]) => String(url).includes("oauth2.googleapis.com"));
+  }
 
-    expect(await getRootId(0, "root", env)).toBe("0ARealRoot");
-    expect(upstream).not.toHaveBeenCalled();
+  it("refreshes once for concurrent requests and then answers from memory", async () => {
+    const fresh = freshDrive("concurrent");
+
+    await Promise.all([1, 2, 3].map(() => getAccessToken(0, fresh)));
+    await env.KV.delete("auth:0:token");
+    expect(await getAccessToken(0, fresh)).toBe("access");
+
+    expect(refreshCalls()).toHaveLength(1);
   });
 
-  it("returns any other ID as it is", async () => {
-    expect(await getRootId(1, "team-id", env)).toBe("team-id");
+  it("takes a token another isolate stored in KV instead of asking Google", async () => {
+    await env.KV.put("auth:0:token", JSON.stringify({ token: "shared", exp: Date.now() + 60_000 }));
+
+    expect(await getAccessToken(0, freshDrive("from-kv"))).toBe("shared");
+    expect(refreshCalls()).toHaveLength(0);
+  });
+
+  it("asks Google again after a failed refresh", async () => {
+    const fresh = freshDrive("retry");
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+
+    await expect(getAccessToken(0, fresh)).rejects.toThrow("Token refresh failed: 500");
+
+    stubGoogle();
+    expect(await getAccessToken(0, fresh)).toBe("access");
   });
 });
 
@@ -173,7 +185,8 @@ describe("listDriveFolder", () => {
     await listDriveFolder(0, ROOT, env);
 
     expect(fake.requests.length).toBeGreaterThan(requests);
-    expect((await env.KV.list()).keys.map((key) => key.name)).toEqual(["auth:0:token"]);
+    const keys = (await env.KV.list()).keys.map((key) => key.name);
+    expect(keys.filter((name) => !name.startsWith("auth:"))).toEqual([]);
   });
 
   it("throws when Google refuses the listing", async () => {

@@ -1,25 +1,34 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
-// The namespace id a dev server reads from the lockfile, found here without the script's code.
-const lock = JSON.parse(readFileSync("void.lock.json", "utf8")) as {
-  resolved: { kv_namespaces: Array<{ binding: string; id: string }> };
-};
+import { executeD1, localTarget } from "./store-password";
 
-export const DEV_KV_ID = lock.resolved.kv_namespaces.find((kv) => kv.binding === "KV")!.id;
+const migrationsDir = "db/migrations";
 
-export function readLocalKv(persistDir: string, namespaceId: string, key: string): string | null {
-  const wrangler = spawnSync(
-    "node_modules/.bin/wrangler",
-    ["kv", "key", "get", key, "--namespace-id", namespaceId, "--local", "--persist-to", persistDir],
-    { encoding: "utf8" },
-  );
+// A fresh local database under `persistDir`, built from the real migrations.
+export function migrateLocalD1(persistDir: string) {
+  const sql = readdirSync(migrationsDir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort()
+    .map((name) => readFileSync(join(migrationsDir, name), "utf8"))
+    .join("\n");
 
-  const value = wrangler.stdout.trim();
-
-  return wrangler.status === 0 && value !== "Value not found" ? value : null;
+  executeD1(localTarget(persistDir), sql, "ignore");
 }
 
-export function readDevKv(persistDir: string, key: string): string | null {
-  return readLocalKv(persistDir, DEV_KV_ID, key);
+export function storedPasswords(persistDir: string) {
+  const output = executeD1(
+    [...localTarget(persistDir), "--json"],
+    "SELECT drive_idx, folder_id, hash FROM folder_passwords ORDER BY drive_idx, folder_id",
+    "pipe",
+  );
+  const [{ results }] = JSON.parse(output) as [
+    { results: { drive_idx: number; folder_id: string; hash: string }[] },
+  ];
+
+  return results.map((row) => ({
+    driveIdx: row.drive_idx,
+    folderId: row.folder_id,
+    hash: row.hash,
+  }));
 }

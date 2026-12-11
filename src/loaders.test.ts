@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
 
+import { all, db } from "#src/db";
 import { signUnlockCookie } from "#src/services/crypto";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows } from "#src/test-support/tables";
@@ -87,9 +88,12 @@ async function seedIndex({ crawled }: { crawled: boolean }) {
   );
 
   if (crawled) {
-    await insertRows(d1, "syncState", { driveIdx: 0, crawledAt: 1 });
-    await kv.put("rootid:0", ROOT);
+    await insertRows(d1, "syncState", { driveIdx: 0, crawledAt: 1, rootId: ROOT });
   }
+}
+
+async function lock(folderId: string) {
+  await insertRows(d1, "folderPasswords", { driveIdx: 0, folderId, hash: "pbkdf2:salt:hash" });
 }
 
 function recordPuts() {
@@ -176,12 +180,12 @@ beforeAll(async () => {
 beforeEach(async () => {
   stubGoogle();
   await seedIndex({ crawled: true });
-  await kv.put("passwd:0:vault", "pbkdf2:salt:hash");
+  await lock("vault");
 });
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await clearTables(d1, "driveItems", "syncState");
+  await clearTables(d1, "driveItems", "syncState", "folderPasswords");
 
   for (const { name } of (await kv.list()).keys) {
     await kv.delete(name);
@@ -221,7 +225,7 @@ describe("page loaders", () => {
   });
 
   it("show the password form on the home page when the first drive's root is locked", async () => {
-    await kv.put("passwd:0:root", "pbkdf2:salt:hash");
+    await lock("root");
 
     const props = await (await render(indexApp, "/")).json<Record<string, unknown>>();
 
@@ -232,7 +236,7 @@ describe("page loaders", () => {
   });
 
   it("list the home page once the first drive's root is unlocked", async () => {
-    await kv.put("passwd:0:root", "pbkdf2:salt:hash");
+    await lock("root");
     const cookie = await signUnlockCookie([{ d: 0, f: "root" }], UNLOCK_SECRET);
 
     const response = await render(indexApp, "/", `drive_unlock=${encodeURIComponent(cookie)}`);
@@ -241,7 +245,7 @@ describe("page loaders", () => {
   });
 
   it("lock a folder page under a locked drive root", async () => {
-    await kv.put("passwd:0:root", "pbkdf2:salt:hash");
+    await lock("root");
 
     const props = await (await render(pathApp, "/0/docs/")).json<Record<string, unknown>>();
 
@@ -321,6 +325,29 @@ describe("page loaders", () => {
     expect(code.renderedHtml).toContain('class="shiki github-dark"');
     expect(code.renderedHtml).toContain("# hello");
     expect(guide.renderedHtml).toContain("<h1>hello</h1>");
+  });
+
+  it("fetch a preview once per version of the file", async () => {
+    const mediaRequests = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([input]) => new URL(input as string).hostname !== "oauth2.googleapis.com",
+        ).length;
+    const setModified = (time: number) =>
+      all(d1, db.updateTable("driveItems").set({ modifiedTime: time }).where("id", "=", "script"));
+
+    await setModified(1);
+    const first = await (await render(pathApp, "/0/code/main.py")).json<Record<string, string>>();
+    const again = await (await render(pathApp, "/0/code/main.py")).json<Record<string, string>>();
+
+    expect(again.renderedHtml).toBe(first.renderedHtml);
+    expect(mediaRequests()).toBe(1);
+
+    await setModified(2);
+    await render(pathApp, "/0/code/main.py");
+
+    expect(mediaRequests()).toBe(2);
   });
 
   it("skip the preview of a file over the size cap, without fetching it", async () => {

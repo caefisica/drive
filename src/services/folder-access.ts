@@ -1,12 +1,10 @@
 import type { CloudEnv } from "void";
 
+import { all, db } from "#src/db";
 import { verifyPassword, verifyUnlockCookie, type UnlockEntry } from "./crypto";
 
-const PASSWORD_KEY_PREFIX = "passwd:";
-
-export function passwordKey(driveIdx: number, folderId: string): string {
-  return `${PASSWORD_KEY_PREFIX}${driveIdx}:${folderId}`;
-}
+// A password belongs to a folder as the configuration names it, so a locked My Drive root is stored
+// under `root`. The unlock cookie names folders the same way.
 
 export async function getUnlockedFolders(
   cookieHeader: string | undefined,
@@ -29,56 +27,67 @@ export async function checkPassword(
   password: string,
   env: CloudEnv["Bindings"],
 ): Promise<"correct" | "incorrect" | "no-password"> {
-  const hash = await env.KV.get(passwordKey(driveIdx, folderId));
-  if (!hash) return "no-password";
-  return (await verifyPassword(password, hash)) ? "correct" : "incorrect";
+  const [row] = await all(
+    env.DB,
+    db
+      .selectFrom("folderPasswords")
+      .select("hash")
+      .where("driveIdx", "=", driveIdx)
+      .where("folderId", "=", folderId),
+  );
+  if (!row) return "no-password";
+  return (await verifyPassword(password, row.hash)) ? "correct" : "incorrect";
 }
 
 function isUnlocked(unlocked: UnlockEntry[], driveIdx: number, folderId: string): boolean {
   return unlocked.some((entry) => entry.d === driveIdx && entry.f === folderId);
 }
 
-export async function checkFolderPassword(
-  driveIdx: number,
-  ancestorIds: string[],
+// The folders a visitor may not see into, keyed `<drive>:<folder ID>`, from every stored password
+// and the root ID each crawl stored. A password on the `root` alias of a drive with no stored root
+// closes the whole drive, since its top-level files cannot be told apart.
+export type ClosedFolders = { folders: Set<string>; drives: Set<number> };
+
+export function closedFolders(
+  passwords: { driveIdx: number; folderId: string }[],
+  storedRoots: { driveIdx: number; rootId: string | null }[],
   unlocked: UnlockEntry[],
-  env: CloudEnv["Bindings"],
-): Promise<{ locked: true; folderId: string } | null> {
-  const hashes = await Promise.all(
-    ancestorIds.map((folderId) => env.KV.get(passwordKey(driveIdx, folderId))),
-  );
+): ClosedFolders {
+  const roots = new Map(storedRoots.map((row) => [row.driveIdx, row.rootId]));
+  const closed: ClosedFolders = { folders: new Set(), drives: new Set() };
 
-  for (let i = 0; i < ancestorIds.length; i++) {
-    if (hashes[i] && !isUnlocked(unlocked, driveIdx, ancestorIds[i])) {
-      return { locked: true, folderId: ancestorIds[i] };
-    }
-  }
+  for (const { driveIdx, folderId } of passwords) {
+    if (isUnlocked(unlocked, driveIdx, folderId)) continue;
 
-  return null;
-}
-
-export async function listClosedFolders(
-  driveIdxs: number[],
-  unlocked: UnlockEntry[],
-  env: CloudEnv["Bindings"],
-): Promise<UnlockEntry[]> {
-  const closed: UnlockEntry[] = [];
-
-  for (const d of driveIdxs) {
-    const prefix = passwordKey(d, "");
-    let cursor: string | undefined;
-
-    do {
-      const page = await env.KV.list({ prefix, cursor });
-
-      for (const { name } of page.keys) {
-        const f = name.slice(prefix.length);
-        if (!isUnlocked(unlocked, d, f)) closed.push({ d, f });
-      }
-
-      cursor = page.list_complete ? undefined : page.cursor;
-    } while (cursor);
+    const id = folderId === "root" ? (roots.get(driveIdx) ?? null) : folderId;
+    if (id === null) closed.drives.add(driveIdx);
+    else closed.folders.add(`${driveIdx}:${id}`);
   }
 
   return closed;
+}
+
+// Whether a file is hidden, given the parent IDs of the file and of each folder above it.
+export function isHidden(
+  closed: ClosedFolders,
+  driveIdx: number,
+  parentIds: (string | null)[],
+): boolean {
+  return (
+    closed.drives.has(driveIdx) ||
+    parentIds.some((id) => id !== null && closed.folders.has(`${driveIdx}:${id}`))
+  );
+}
+
+// The first folder of the path, from the root down, that holds a password this visitor has not
+// entered. `protectedIds` are the folders of the path that hold one.
+export function firstLockedFolder(
+  driveIdx: number,
+  pathIds: string[],
+  protectedIds: string[],
+  unlocked: UnlockEntry[],
+): string | null {
+  return (
+    pathIds.find((id) => protectedIds.includes(id) && !isUnlocked(unlocked, driveIdx, id)) ?? null
+  );
 }

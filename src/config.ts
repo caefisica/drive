@@ -19,14 +19,30 @@ export function summarizeDrive({ idx, name, kind }: DriveConfig): DriveSummary {
 
 type RawDriveConfig = Omit<DriveConfig, "idx">;
 
-export function getDrives(env: CloudEnv["Bindings"]): DriveConfig[] {
+function parseDrives(json: string): DriveConfig[] {
   let raw: RawDriveConfig[];
   try {
-    raw = JSON.parse(env.DRIVES) as RawDriveConfig[];
+    raw = JSON.parse(json) as RawDriveConfig[];
   } catch {
     return [];
   }
   return raw.map((d, idx) => ({ ...d, idx }));
+}
+
+// An isolate serves many requests with the same DRIVES string, so it parses the string once.
+let parsed: { json: string; drives: DriveConfig[] } | undefined;
+
+export function getDrives(env: CloudEnv["Bindings"]): DriveConfig[] {
+  if (parsed?.json !== env.DRIVES) {
+    parsed = { json: env.DRIVES, drives: parseDrives(env.DRIVES) };
+  }
+  return parsed.drives;
+}
+
+// The real ID of a drive's root. Rows and change feeds hold it, never the `root` alias of a My
+// Drive, so that alias needs the ID the crawl stored in `sync_state.root_id`.
+export function realRootId(drive: DriveConfig, stored: string | null | undefined): string | null {
+  return drive.rootId === "root" ? (stored ?? null) : drive.rootId;
 }
 
 // Reject values beyond the safe integer range because they cannot identify a drive reliably.

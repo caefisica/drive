@@ -2,13 +2,14 @@
 
 One Cloudflare Worker, built with Void. It serves Vue pages, a small JSON and
 HTML API, a cron job and a queue consumer. Google Drive is the source of files.
-D1 holds the index of every file, which pages and search read. KV holds access
-tokens, folder password hashes and My Drive root IDs. Only the crawl and the
-change feed read Google's folder listings.
+D1 holds the index of every file, its search index, folder password hashes and
+each drive's sync state, which pages and search read. KV holds access tokens and
+rendered previews. Only the crawl and the change feed read Google's folder
+listings.
 
 ```text
-browser ── pages/ ─────────────── src/services/listing.ts ── D1
-        ── routes/api/* ───────┘
+browser ── pages/ ── src/services/page.ts ── listing.ts ── D1
+        ── routes/api/* ──────────────────── search.ts ──┘
 
 cron ── crons/sync.ts ─────────┐
 Drive ── routes/api/webhook ───┤── src/services/drive-sync.ts ── D1
@@ -22,44 +23,59 @@ queue ── queues/crawl.ts ──────┘          │
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                             |
 | `src/config.ts`                       | Parses `DRIVES` into `DriveConfig`. A drive's index is its position.                                                                                        |
-| `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the root ID, changes, file bytes and Workspace exports. [KV keys](#kv-keys) sit here.            |
+| `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the My Drive root ID, changes, file bytes and Workspace exports. The token's [KV key](#kv-keys). |
 | `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                          |
 | `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                       |
 | `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order. |
 | `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                         |
 | `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, with every segment named by ID.                                                               |
-| `src/services/search.ts`              | Name search over `drive_items`, minus the contents of folders the visitor has not unlocked.                                                                 |
-| `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB.                                                                                           |
+| `src/services/search.ts`              | Name search through `drive_items_fts`, minus the contents of folders the visitor has not unlocked. [Search](#search) covers it.                             |
+| `src/services/page.ts`                | Parses a browse URL and builds the view model of its page: the password gate, a folder listing or a file with its stream URL and preview.                   |
+| `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                |
 | `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
 | `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
-| `src/services/folder-access.ts`       | The `passwd:` key, the password check, the unlock cookie, and the lock checks shared by the page loader, `/api/unlock` and search.                          |
+| `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
 | `src/services/drive-sync.ts`          | Writes `drive_items`, `drive_removals`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, folder crawl.                                      |
 | `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
-| `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader resolves the path in D1, checks passwords, and returns a directory or file view.              |
+| `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader passes the URL and cookie to `loadPage` and sets the status from its result.                  |
+| `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
 | `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
 | `routes/api/stream/[fileId].ts`       | Proxies file bytes from Drive, forwarding `Range`.                                                                                                          |
 | `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file.                                                                                                      |
-| `routes/api/search.ts`                | Renders the results of `searchIndex` as HTML.                                                                                                               |
-| `routes/api/unlock.ts`                | Verifies a folder password and sets the unlock cookie.                                                                                                      |
+| `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
+| `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
 | `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
 | `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule.                                                                                                            |
 | `queues/crawl.ts`                     | Full crawl of a drive, one folder per message.                                                                                                              |
-| `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in KV through `scripts/store-password.ts`.                                                                  |
+| `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                  |
 
 ## Viewing a path
 
-`pages/[...path].server.ts` splits the URL into a drive index and folder names
-and calls `readPath`. One D1 batch reads the drive's crawl state, walks the
-names to Drive IDs with a recursive query, and, for a URL that ends in `/`,
-lists the folder. The page answers 503 while the drive's crawl is unfinished,
-whatever the depth of the path. It looks up `passwd:<drive>:<folder>` in KV for
-every folder on the walk. If one has a hash and the `drive_unlock` cookie does
-not cover it, it returns the password form. Otherwise it returns the listing, or
-takes a file's metadata from its index row and signs a stream token. A page
-never reads or writes a folder listing in KV and never asks Google for one.
+`pages/[...path].server.ts` hands the URL to `loadPage` in
+`src/services/page.ts`, which splits it into a drive index and folder names and
+calls `readPath`. One D1 batch reads the drive's crawl state, walks the names to
+Drive IDs with a recursive query, finds which folders on the walk hold a row in
+`folder_passwords`, and, for a URL that ends in `/`, lists the folder. The page
+answers 503 while the drive's crawl is unfinished, whatever the depth of the
+path. If a folder on the walk holds a password and the `drive_unlock` cookie
+does not cover it, the page shows the password form. Otherwise it shows the
+listing, or takes a file's metadata from its index row and signs a stream token.
+A page makes one D1 round trip, writes nothing, and never asks Google for a
+listing.
 
-A code or Markdown file of up to 1 MB also gets a preview: `renderPreview`
-fetches its bytes from Drive and renders them. Shiki loads each language's
+Pages and search read D1 through `reader`, a session that lets D1 answer from
+the nearest read replica. Such a read may trail the primary by a moment. The
+index already trails Drive by up to one cron tick, so this adds no new kind of
+staleness.
+
+A stream token is valid until the end of the next whole hour. Every page view of
+a file in the same hour gets the same token, so its stream URL stays the same
+and the browser can reuse what it cached.
+
+A code or Markdown file of up to 1 MB also gets a preview. `renderPreview` first
+reads `preview:<drive>:<file>:<modifiedTime>` from KV. On a miss it fetches the
+bytes from Drive, renders them and stores the HTML for seven days. An edit
+changes the modified time, so it reads a new key. Shiki loads each language's
 grammar on first use and runs on its JavaScript regex engine, so the Worker
 ships no Oniguruma WASM. A larger file is offered only as a download.
 
@@ -84,12 +100,12 @@ one place, `src/url-names.ts`, and every listing and lookup goes through it:
   matches a file only when no sibling shares its name, so a URL and the listing
   that produced it agree.
 - Search derives each result's link from its chain of parents in `drive_items`,
-  up to the drive's root, read with `getRootId`. The matches and their chains
-  come from one statement. The index may lack a twin that Drive holds, so search
-  cannot apply the sharing rule. It writes every segment in the suffixed form,
-  which the walk resolves by ID whatever the siblings are. A file whose chain
-  does not reach the root, because a folder on the way is not indexed, links to
-  the drive.
+  up to the drive's root, which for a My Drive is `sync_state.root_id`. The
+  matches and their chains come from one statement. The index may lack a twin
+  that Drive holds, so search cannot apply the sharing rule. It writes every
+  segment in the suffixed form, which the walk resolves by ID whatever the
+  siblings are. A file whose chain does not reach the root, because a folder on
+  the way is not indexed, links to the drive.
 
 ### What the index stores
 
@@ -161,7 +177,18 @@ the behavior of each path.
 | `crawl_requested_at` | When `init` was queued. Cleared when the init stores a page token. |
 | `feed_seq`           | Counts the change-feed batches written. See the concurrency rule.  |
 | `crawled_at`         | When the crawl read its last folder. Null until it has.            |
+| `root_id`            | The real ID of the drive's root, stored by the crawl `init`.       |
 | `status`             | One of the values below.                                           |
+
+`root_id` exists because Google reports a My Drive's real root ID, not the
+`root` alias, as the parent of its top-level files, and `drive_items` rows match
+on the real ID. The crawl `init` asks Google for it once with `resolveFolderId`
+and stores it with the crawl's first state. Pages and search read it with the
+rest of the drive's state and never ask Google. A drive whose row lacks it
+answers as not crawled. A shared drive's `rootId` is its real ID already. If the
+refresh token at a drive index is replaced by one for a different account,
+re-crawl the drive: the stored root and every indexed row belong to the old
+account.
 
 `crawled_at` decides what a page does. While it is null, home and folder pages
 answer 503 with a message, because the index is partial. The crawl keeps one
@@ -199,50 +226,65 @@ page token within the hour, because it failed or its message was lost, is queued
 again. If the queue send itself fails, the claim is released and the next tick
 retries.
 
+## Search
+
+`drive_items_fts` is an FTS5 table over `drive_items.name` with the trigram
+tokenizer and diacritics removed. Its rowid is `drive_items.seq`, and triggers
+on `drive_items` keep it current, so the sync code never writes it. A query is
+matched as one quoted phrase, so its own punctuation and FTS operators match
+literally. The trigram tokenizer matches nothing shorter than three characters,
+so `/api/search` and `/search` refuse a shorter query.
+
+`searchIndex` reads up to 200 matches with their parent chains, the stored root
+IDs and every folder that holds a password in one D1 batch. It drops each match
+below a folder the visitor has not unlocked, sorts the rest by name and returns
+the first 50. A search whose first 200 matches are mostly hidden returns fewer.
+
+## Password rows
+
+`folder_passwords` holds one PBKDF2 hash per `(drive_idx, folder_id)`. The
+folder ID is the one the operator gave `scripts/set-password.ts`, so a locked My
+Drive root is stored under `root`, and the unlock cookie names it the same way.
+Search maps `root` to the stored root ID. A drive with a `root` password and no
+stored root hides all its files from search.
+
+`/api/unlock` allows 10 attempts a minute for one visitor IP, drive and folder,
+through the `UNLOCK_LIMITER` rate-limit binding, and answers 429 beyond that.
+Each PBKDF2 check costs real CPU, so the limit is what keeps password guessing
+from spending the Worker's CPU time.
+
 ## KV keys
 
 Every key carries the drive index, so reordering `DRIVES` points each key at
 another drive. KV holds no folder listing and no file metadata: Cloudflare
-limits the puts a day, and D1 holds that data already. The token rebuilds itself
-when it expires. The two keys that do not expire are `passwd:` and `rootid:`.
+limits the puts a day, and D1 holds that data already. Both keys expire and
+rebuild themselves.
 
-| Key                       | Value                                | Written by                                                      | Ends when                                                                 |
-| ------------------------- | ------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `auth:<drive>:token`      | Access token and its expiry          | `getAccessToken` on a miss                                      | Expires a minute before Google's token does.                              |
-| `passwd:<drive>:<folder>` | The PBKDF2 hash of a folder password | `scripts/set-password.ts`                                       | Never. The operator deletes it ([folder passwords](folder-passwords.md)). |
-| `rootid:<drive>`          | The real ID of a My Drive root       | `resolveFolderId` in the crawl `init`, for a `rootId` of `root` | Never. See below.                                                         |
+| Key                                 | Value                          | Written by                 | Ends when                                    |
+| ----------------------------------- | ------------------------------ | -------------------------- | -------------------------------------------- |
+| `auth:<drive>:token`                | Access token and its expiry    | `getAccessToken` on a miss | Expires a minute before Google's token does. |
+| `preview:<drive>:<file>:<modified>` | The rendered HTML of a preview | `renderPreview` on a miss  | Seven days after it is written.              |
 
 A drive writes one `auth:` put each time its token has expired and a request
 needs it, which is every 3,540 seconds at the most often: 25 puts a day. Several
 requests that find the token expired at the same moment on different isolates
-each write it. `rootid:` is written once per drive. For N drives that is 25·N
-puts a day, plus N once. Pages and search write nothing.
-
-`rootid:<drive>` exists because Google reports a My Drive's real root ID, not
-the `root` alias, as the parent of its top-level files, and `drive_items` rows
-match on the real ID. The crawl `init` calls `resolveFolderId`. The first call
-after a miss asks Google for `files/root` and writes the key. Later calls only
-read it. Pages and search read it with `getRootId`, which never asks Google, and
-treat a missing key as a drive that is not crawled. Drives with another `rootId`
-never write the key.
-
-A My Drive root ID never changes, so nothing expires the key. It is wrong when
-the refresh token at that drive index is replaced by a token for a different
-account. Delete the key then. Rows already indexed under the old root ID are
-stale.
+each write it. A preview writes one put per previewable file and version a week.
+A failed put, such as one past the daily write limit, costs only the cache: the
+page still shows the preview it rendered.
 
 ## Boundaries
 
 - Every request to Google goes through `src/integrations/google-drive.ts`.
   Routes and loaders call it; they build no Google URL.
 - Routes and page loaders parse the request and shape the response. The reads,
-  writes and checks they need live in `src/services/`.
+  writes and checks they need live in `src/services/`. A page's view model is
+  built in `src/services/page.ts`, not in its loader.
 - Only `src/services/drive-sync.ts` writes `drive_items`. It inserts and updates
   only each file's own fields. `src/services/listing.ts`,
   `src/services/item-urls.ts` and `src/services/search.ts` only read it.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
-  Reading a folder's password hash from KV lives in
-  `src/services/folder-access.ts`.
+  Reading a folder's password hash lives in `src/services/folder-access.ts`.
+  Only `scripts/store-password.ts` writes `folder_passwords`.
 - D1 batches stay under D1's 100 bound parameters per statement:
   `src/services/drive-sync.ts` splits multi-row inserts by column count.
 

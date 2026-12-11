@@ -1,13 +1,21 @@
 const enc = new TextEncoder();
 
-async function importHmacKey(secret: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"],
-  );
+// An isolate signs with one or two secrets, so each key is imported once and reused.
+const hmacKeys = new Map<string, Promise<CryptoKey>>();
+
+function importHmacKey(secret: string): Promise<CryptoKey> {
+  let key = hmacKeys.get(secret);
+  if (!key) {
+    key = crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"],
+    );
+    hmacKeys.set(secret, key);
+  }
+  return key;
 }
 
 async function hmacSign(message: string, secret: string): Promise<string> {
@@ -39,12 +47,17 @@ export async function secretsEqual(given: string, expected: string): Promise<boo
   return crypto.subtle.verify("HMAC", key, mac, enc.encode(given));
 }
 
+const HOUR_MS = 3_600_000;
+
+// A token expires at the end of the next whole hour, so it lasts one to two hours and every page
+// view within an hour gives the same media URL, which the browser then serves from its cache.
 export async function signStreamToken(
   fileId: string,
   driveIdx: number,
   secret: string,
+  now = Date.now(),
 ): Promise<string> {
-  const expiry = Date.now() + 3_600_000;
+  const expiry = (Math.floor(now / HOUR_MS) + 2) * HOUR_MS;
   const msg = `${fileId}:${driveIdx}:${expiry}`;
   const sig = await hmacSign(msg, secret);
   return btoa(JSON.stringify({ e: expiry, s: sig }));

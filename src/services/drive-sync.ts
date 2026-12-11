@@ -168,7 +168,9 @@ export async function runIncrementalSync(
               .insertInto("driveRemovals")
               .values({ id: change.fileId, driveIdx, feedSeq: feedSeqOf(driveIdx), removedAt: now })
               .onConflict((oc) =>
-                oc.column("id").doUpdateSet({ feedSeq: feedSeqOf(driveIdx), removedAt: now }),
+                oc
+                  .columns(["driveIdx", "id"])
+                  .doUpdateSet({ feedSeq: feedSeqOf(driveIdx), removedAt: now }),
               ),
           );
 
@@ -194,11 +196,11 @@ export async function runIncrementalSync(
         const update = { ...fields, feedSeq: feedSeqOf(driveIdx) };
 
         statements.push(
-          db.deleteFrom("driveRemovals").where("id", "=", id),
+          db.deleteFrom("driveRemovals").where("driveIdx", "=", driveIdx).where("id", "=", id),
           db
             .insertInto("driveItems")
             .values({ id, driveIdx, ...update })
-            .onConflict((oc) => oc.column("id").doUpdateSet(update)),
+            .onConflict((oc) => oc.columns(["driveIdx", "id"]).doUpdateSet(update)),
         );
       }
 
@@ -261,7 +263,7 @@ async function writeListing(
           .values(chunk)
           .onConflict((oc) =>
             oc
-              .column("id")
+              .columns(["driveIdx", "id"])
               .doUpdateSet((eb) => ({
                 parentId: eb.ref("excluded.parentId"),
                 name: eb.ref("excluded.name"),
@@ -388,6 +390,7 @@ async function markCrawled(
 }
 
 // A drive starts over: the crawl begins at the root and no page lists the drive until it ends.
+// `rootId` is the real ID, which pages read in place of the `root` alias.
 export async function initializeSyncState(
   driveIdx: number,
   rootId: string,
@@ -396,6 +399,7 @@ export async function initializeSyncState(
   const pageToken = await getStartPageToken(driveIdx, env);
   const state = {
     pageToken,
+    rootId,
     lastSyncedAt: Date.now(),
     crawledAt: null,
     crawlRequestedAt: null,

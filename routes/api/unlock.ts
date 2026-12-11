@@ -22,6 +22,12 @@ export const POST = defineHandler(async (c) => {
 
   const { driveIdx, folderId, password } = body;
 
+  const visitor = c.req.header("cf-connecting-ip") ?? "unknown";
+  const { success } = await c.env.UNLOCK_LIMITER.limit({
+    key: `${visitor}:${driveIdx}:${folderId}`,
+  });
+  if (!success) return c.json({ error: "too many attempts, try again in a minute" }, 429);
+
   const check = await checkPassword(driveIdx, folderId, password, c.env);
   if (check === "no-password") {
     return c.json({ error: "no password set for this folder" }, 404);

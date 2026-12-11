@@ -49,7 +49,9 @@ or the in-memory [fake Drive](../src/test-support/fake-drive.ts).
 cron, the webhook, the page loaders and search together against the fake Drive,
 with the writers interleaved.
 [scripts/set-password.test.ts](../scripts/set-password.test.ts) runs the script
-itself, so `bun` must be on the `PATH`.
+itself, so `bun` must be on the `PATH`. The script tests apply the migrations to
+a local D1 database in a temporary directory through `wrangler d1 execute`,
+which takes a few seconds per test.
 
 ## Database changes
 

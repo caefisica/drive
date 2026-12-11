@@ -1,0 +1,30 @@
+<script setup lang="ts">
+import { Link } from "@void/vue";
+import type { Props } from "./search.server";
+
+const props = defineProps<Props>();
+</script>
+
+<template>
+  <div class="flex flex-col gap-4">
+    <h1 class="text-sm font-mono text-fg-muted">
+      results for <span class="text-fg">"{{ props.q }}"</span>
+    </h1>
+
+    <p v-if="props.error" class="text-sm font-mono text-fg-muted">{{ props.error }}</p>
+    <p v-else-if="props.hits.length === 0" class="text-sm font-mono text-fg-muted">no results</p>
+
+    <ul v-else class="table-shell">
+      <li
+        v-for="hit in props.hits"
+        :key="`${hit.driveIdx}:${hit.id}`"
+        class="flex-split px-4 py-2 border-b border-border last:border-b-0"
+      >
+        <Link :href="hit.url" class="font-mono text-sm text-fg hover:text-accent truncate">
+          {{ hit.name }}
+        </Link>
+        <span class="text-xs text-fg-subtle font-mono shrink-0">{{ hit.driveName }}</span>
+      </li>
+    </ul>
+  </div>
+</template>

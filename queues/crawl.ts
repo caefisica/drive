@@ -12,6 +12,19 @@ export const maxBatchSize = 1;
 export const maxBatchTimeout = 30;
 export const maxRetries = 3;
 
+// A queue takes at most 100 messages in one send.
+const SEND_LIMIT = 100;
+
+async function enqueueFolders(driveIdx: number, folderIds: string[]) {
+  for (let start = 0; start < folderIds.length; start += SEND_LIMIT) {
+    await queues.crawl.sendBatch(
+      folderIds
+        .slice(start, start + SEND_LIMIT)
+        .map((folderId) => ({ body: { type: "folder" as const, driveIdx, folderId } })),
+    );
+  }
+}
+
 export default defineQueue<CrawlMessage>(async (batch, env) => {
   for (const msg of batch.messages) {
     const { type } = msg.body;
@@ -28,7 +41,7 @@ export default defineQueue<CrawlMessage>(async (batch, env) => {
 
       await initializeSyncState(driveIdx, rootId, env);
 
-      await queues.crawl.send({ type: "folder", driveIdx, folderId: rootId });
+      await enqueueFolders(driveIdx, [rootId]);
 
       msg.ack();
     } else if (type === "folder") {
@@ -36,9 +49,7 @@ export default defineQueue<CrawlMessage>(async (batch, env) => {
 
       const { folderIds } = await crawlFolder(driveIdx, folderId, env);
 
-      for (const id of folderIds) {
-        await queues.crawl.send({ type: "folder", driveIdx, folderId: id });
-      }
+      await enqueueFolders(driveIdx, folderIds);
 
       msg.ack();
     }

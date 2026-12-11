@@ -35,7 +35,7 @@ a time and retries a failed message 3 times. It handles two message bodies:
 - `init` stores Drive's current change token in `sync_state` and clears
   `crawled_at`, then enqueues a `folder` message for the drive's root. It looks
   the root up first, so a My Drive configured as `root` starts at its real ID
-  ([`rootid:` key](architecture.md#kv-keys)).
+  ([`sync_state.root_id`](architecture.md#sync_state)).
 - `folder` reads the drive's `feed_seq`, lists the folder from Drive, upserts
   every item except rows the change feed stamped after that read, and enqueues a
   `folder` message for each subfolder. It keeps the list of folders still to

@@ -4,11 +4,11 @@ import type { CloudEnv } from "void";
 
 import { all, db } from "#src/db";
 import { signUnlockCookie } from "#src/services/crypto";
+import type { SearchHit } from "#src/services/search";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows } from "#src/test-support/tables";
 
 let d1: D1Database;
-let kv: KVNamespace;
 let app: Hono<CloudEnv>;
 
 const UNLOCK_SECRET = "test-unlock-secret";
@@ -21,7 +21,9 @@ const drive = {
   refreshToken: "r",
 };
 
-async function search(q: string, options: { unlocked?: string[]; drive?: number | string } = {}) {
+type Options = { unlocked?: string[]; drive?: number | string };
+
+async function request(q: string, options: Options = {}) {
   const headers: Record<string, string> = {};
 
   if (options.unlocked) {
@@ -37,29 +39,42 @@ async function search(q: string, options: { unlocked?: string[]; drive?: number 
   const env = {
     DB: d1,
     DRIVES: JSON.stringify([drive, drive]),
-    KV: kv,
+    KV: bindings().KV,
     UNLOCK_SECRET,
   };
-  const response = await app.request(`/?${query}`, { headers }, env);
-  return response.text();
+  return app.request(`/?${query}`, { headers }, env);
+}
+
+async function search(q: string, options: Options = {}) {
+  const response = await request(q, options);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { hits: SearchHit[] }).hits;
+}
+
+async function names(q: string, options: Options = {}) {
+  return (await search(q, options)).map((hit) => hit.name);
+}
+
+async function urls(q: string) {
+  return (await search(q)).map((hit) => hit.url);
 }
 
 async function lock(driveIdx: number, folderId: string) {
-  await kv.put(`passwd:${driveIdx}:${folderId}`, "pbkdf2:salt:hash");
+  await insertRows(d1, "folderPasswords", { driveIdx, folderId, hash: "pbkdf2:salt:hash" });
 }
 
 beforeAll(async () => {
-  ({ DB: d1, KV: kv } = bindings());
+  d1 = bindings().DB;
   const { GET } = await import("./search");
   app = new Hono<CloudEnv>().get("/", async (c) => (await GET(c)) as Response);
 });
 
 beforeEach(async () => {
-  await clearTables(d1, "driveItems");
+  await clearTables(d1, "driveItems", "folderPasswords", "syncState");
   await insertRows(
     d1,
     "driveItems",
-    ["500", "50%", "axb", "a_b", "a\\b", "abc"].map((name) => ({
+    ["500", "50%", "axb", "a_b", "a\\b", "abc", "Física general.pdf"].map((name) => ({
       id: `id-${name}`,
       driveIdx: 0,
       name,
@@ -68,13 +83,11 @@ beforeEach(async () => {
     })),
   );
 
-  for (const { name } of (await kv.list({ prefix: "passwd:" })).keys) {
-    await kv.delete(name);
-  }
-
   // The drives are rooted at `root`; the ID Google reports for it is what top-level files name.
-  await kv.put("rootid:0", "root");
-  await kv.put("rootid:1", "root");
+  await insertRows(d1, "syncState", [
+    { driveIdx: 0, rootId: "root" },
+    { driveIdx: 1, rootId: "root" },
+  ]);
 });
 
 // The fixture nests vault/ inside root/ and deep/ inside vault/. Drive 1 reuses the
@@ -108,10 +121,19 @@ describe("GET /api/search", () => {
     { char: "_", query: "a_b", hit: "a_b", miss: "axb" },
     { char: "a backslash", query: "a\\b", hit: "a\\b", miss: "abc" },
   ])("treats $char in the query as a literal character", async ({ query, hit, miss }) => {
-    const html = await search(query);
+    const found = await names(query);
 
-    expect(html).toContain(`>${hit}</a>`);
-    expect(html).not.toContain(`>${miss}</a>`);
+    expect(found).toContain(hit);
+    expect(found).not.toContain(miss);
+  });
+
+  it("reads a quote in the query as a character, not as syntax", async () => {
+    expect(await names('a"b')).toEqual([]);
+  });
+
+  it("matches a name regardless of case and accents", async () => {
+    expect(await names("FISICA")).toEqual(["Física general.pdf"]);
+    expect(await names("general")).toEqual(["Física general.pdf"]);
   });
 
   it("never lists a file named .password", async () => {
@@ -123,26 +145,39 @@ describe("GET /api/search", () => {
       mimeType: "text/plain",
     });
 
-    expect(await search("pass")).not.toContain(">.password</a>");
+    expect(await names("pass")).not.toContain(".password");
   });
 
+  it.each(["", "ab", "  ab  "])(
+    "answers 400 to the query %j, under three characters",
+    async (q) => {
+      const response = await request(q);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "q must be at least 3 characters" });
+    },
+  );
+
   it("answers 400 to a drive index that is not in canonical form", async () => {
-    expect(await search("abc", { drive: "01" })).toContain("d must be a non-negative integer");
-    expect(await search("abc", { drive: "1abc" })).toContain("d must be a non-negative integer");
-    expect(await search("abc", { drive: "0" })).toContain(">abc</a>");
+    for (const d of ["01", "1abc"]) {
+      const response = await request("abc", { drive: d });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "d must be a non-negative integer" });
+    }
+    expect(await names("abc", { drive: "0" })).toEqual(["abc"]);
   });
 
   describe("result links", () => {
     beforeEach(seedTree);
 
     it("derives each link from the file's chain of folders", async () => {
-      const html = await search("tree-");
+      const found = await urls("tree-");
 
-      expect(html).toContain(`href="/0/tree-public.txt${sfx("pub")}"`);
-      expect(html).toContain(`href="/0/tree-vault${sfx("vault")}/"`);
-      expect(html).toContain(`href="/0/tree-vault${sfx("vault")}/tree-inner.txt${sfx("inner")}"`);
-      expect(html).toContain(
-        `href="/0/tree-vault${sfx("vault")}/tree-deep${sfx("deep")}/tree-deepest.txt${sfx("deepest")}"`,
+      expect(found).toContain(`/0/tree-public.txt${sfx("pub")}`);
+      expect(found).toContain(`/0/tree-vault${sfx("vault")}/`);
+      expect(found).toContain(`/0/tree-vault${sfx("vault")}/tree-inner.txt${sfx("inner")}`);
+      expect(found).toContain(
+        `/0/tree-vault${sfx("vault")}/tree-deep${sfx("deep")}/tree-deepest.txt${sfx("deepest")}`,
       );
     });
 
@@ -156,12 +191,12 @@ describe("GET /api/search", () => {
           .where("driveIdx", "=", 0),
       );
 
-      const html = await search("tree-");
+      const found = await urls("tree-");
 
-      expect(html).toContain(
-        `href="/0/renamed${sfx("vault")}/tree-deep${sfx("deep")}/tree-deepest.txt${sfx("deepest")}"`,
+      expect(found).toContain(
+        `/0/renamed${sfx("vault")}/tree-deep${sfx("deep")}/tree-deepest.txt${sfx("deepest")}`,
       );
-      expect(html).not.toContain("/0/tree-vault");
+      expect(found.some((url) => url.startsWith("/0/tree-vault"))).toBe(false);
     });
 
     it("tells same-named files apart by ID", async () => {
@@ -173,23 +208,21 @@ describe("GET /api/search", () => {
         mimeType: "text/plain",
       });
 
-      const html = await search("tree-public");
+      const found = await urls("tree-public");
 
-      expect(html).toContain(`href="/0/tree-public.txt${sfx("pub")}"`);
-      expect(html).toContain(`href="/0/tree-public.txt${sfx("twin")}"`);
+      expect(found).toContain(`/0/tree-public.txt${sfx("pub")}`);
+      expect(found).toContain(`/0/tree-public.txt${sfx("twin")}`);
     });
 
     it("links to the drives, without asking Google, when no root ID is stored", async () => {
-      await kv.delete("rootid:0");
-      await kv.delete("rootid:1");
+      await all(d1, db.updateTable("syncState").set({ rootId: null }));
       const upstream = vi.fn(async () => new Response("down", { status: 503 }));
       vi.stubGlobal("fetch", upstream);
 
       try {
-        const html = await search("tree-public");
+        const hits = await search("tree-public");
 
-        expect(html).toContain("tree-public.txt");
-        expect(html).toContain('href="/0/"');
+        expect(hits.map((hit) => [hit.name, hit.url])).toEqual([["tree-public.txt", "/0/"]]);
         expect(upstream).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllGlobals();
@@ -205,7 +238,7 @@ describe("GET /api/search", () => {
         mimeType: "text/plain",
       });
 
-      expect(await search("tree-orphan")).toContain('href="/0/"');
+      expect(await urls("tree-orphan")).toEqual(["/0/"]);
     });
   });
 
@@ -213,78 +246,72 @@ describe("GET /api/search", () => {
     beforeEach(seedTree);
 
     it("lists everything when no folder has a password", async () => {
-      const html = await search("tree-");
-
-      for (const name of ["public", "vault", "inner", "deep", "deepest", "other-drive"]) {
-        expect(html).toContain(name);
-      }
+      expect(await names("tree-")).toEqual([
+        "tree-deep",
+        "tree-deepest.txt",
+        "tree-inner.txt",
+        "tree-other-drive.txt",
+        "tree-public.txt",
+        "tree-vault",
+      ]);
     });
 
-    it("hides names at every depth of a locked folder from an unauthenticated reader", async () => {
+    it("hides what a locked folder holds at every depth, but not the folder or other drives", async () => {
       await lock(0, "vault");
 
-      const html = await search("tree-");
-
-      expect(html).toContain("tree-public.txt");
-      expect(html).not.toContain("tree-inner.txt");
-      expect(html).not.toContain("tree-deep");
-      expect(html).not.toContain("tree-deepest.txt");
-    });
-
-    it("keeps the locked folder's own entry and other drives visible", async () => {
-      await lock(0, "vault");
-
-      const html = await search("tree-");
-
-      expect(html).toContain(">tree-vault</a>");
-      expect(html).toContain("tree-other-drive.txt");
+      expect(await names("tree-")).toEqual([
+        "tree-other-drive.txt",
+        "tree-public.txt",
+        "tree-vault",
+      ]);
     });
 
     it("hides locked names from a drive-scoped search too", async () => {
       await lock(0, "vault");
 
-      const html = await search("tree-", { drive: 0 });
-
-      expect(html).not.toContain("tree-inner.txt");
+      expect(await names("tree-", { drive: 0 })).toEqual(["tree-public.txt", "tree-vault"]);
     });
 
     it("shows a locked folder's names once the reader has unlocked it", async () => {
       await lock(0, "vault");
 
-      const html = await search("tree-", { unlocked: ["vault"] });
+      const found = await names("tree-", { unlocked: ["vault"] });
 
-      expect(html).toContain("tree-inner.txt");
-      expect(html).toContain("tree-deepest.txt");
+      expect(found).toContain("tree-inner.txt");
+      expect(found).toContain("tree-deepest.txt");
     });
 
     it("does not treat unlocking an inner folder as unlocking its locked parent", async () => {
       await lock(0, "vault");
       await lock(0, "deep");
 
-      const html = await search("tree-", { unlocked: ["deep"] });
+      const found = await names("tree-", { unlocked: ["deep"] });
 
-      expect(html).not.toContain("tree-inner.txt");
-      expect(html).not.toContain("tree-deepest.txt");
+      expect(found).not.toContain("tree-inner.txt");
+      expect(found).not.toContain("tree-deepest.txt");
     });
 
     it("needs every locked ancestor unlocked", async () => {
       await lock(0, "vault");
       await lock(0, "deep");
 
-      const html = await search("tree-", { unlocked: ["vault"] });
+      const found = await names("tree-", { unlocked: ["vault"] });
 
-      expect(html).toContain("tree-inner.txt");
-      expect(html).not.toContain("tree-deepest.txt");
+      expect(found).toContain("tree-inner.txt");
+      expect(found).not.toContain("tree-deepest.txt");
     });
 
-    it("hides a whole drive whose root is locked", async () => {
+    it("hides a whole drive whose root is locked, through the root ID the crawl stored", async () => {
       await lock(0, "root");
 
-      const html = await search("tree-");
+      expect(await names("tree-")).toEqual(["tree-other-drive.txt"]);
+    });
 
-      expect(html).not.toContain("tree-public.txt");
-      expect(html).not.toContain("tree-inner.txt");
-      expect(html).toContain("tree-other-drive.txt");
+    it("hides a whole drive whose root is locked when no root ID is stored", async () => {
+      await all(d1, db.updateTable("syncState").set({ rootId: null }).where("driveIdx", "=", 0));
+      await lock(0, "root");
+
+      expect(await names("tree-")).toEqual(["tree-other-drive.txt"]);
     });
   });
 });

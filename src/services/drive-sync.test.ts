@@ -466,8 +466,10 @@ describe("crawlFolder", () => {
     ]);
     await crawlFolder(0, "folderB", env);
 
+    // The update keeps the row's seq, which is its search index rowid.
     expect(await rowsOf(env.DB, "driveItems")).toEqual([
       {
+        seq: 1,
         id: "f1",
         driveIdx: 0,
         parentId: "folderB",

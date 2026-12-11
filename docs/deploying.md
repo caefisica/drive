@@ -48,7 +48,9 @@ it.
 `void deploy` registers the cron job in [crons/sync.ts](../crons/sync.ts) and
 the `crawl` queue in [queues/crawl.ts](../queues/crawl.ts), and creates the D1
 database and KV namespace that [void.config.ts](../void.config.ts) infers. It
-records their IDs in `void.lock.json`.
+records their IDs in `void.lock.json`. The same file declares the
+`UNLOCK_LIMITER` rate limit that `/api/unlock` uses, which needs no resource of
+its own.
 
 The first cron tick after the deploy starts indexing each drive; see
 [Sync](sync.md). Until a drive's crawl ends, its pages answer 503 with "not

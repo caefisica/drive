@@ -1,5 +1,5 @@
 import type { CloudEnv } from "void";
-import { getDrive } from "#src/config";
+import { getDrive, type DriveConfig } from "#src/config";
 
 const TOKEN_BASE_URL = "https://oauth2.googleapis.com/token";
 const FILES_BASE_URL = "https://www.googleapis.com/drive/v3/files";
@@ -33,13 +33,40 @@ export type DriveChangesResult = {
 
 type CachedToken = { token: string; exp: number };
 
-export async function getAccessToken(driveIdx: number, env: CloudEnv["Bindings"]): Promise<string> {
-  const cacheKey = `auth:${driveIdx}:token`;
-  const cached = await env.KV.get<CachedToken>(cacheKey, "json");
-  if (cached && cached.exp > Date.now()) return cached.token;
+// Each isolate keeps a drive's token in memory, and concurrent requests share one load. KV carries
+// the token across isolates, so a new isolate reads KV instead of asking Google. The memory key
+// holds the refresh token, so changed credentials never reuse an old access token.
+const tokens = new Map<string, Promise<CachedToken>>();
 
+export async function getAccessToken(driveIdx: number, env: CloudEnv["Bindings"]): Promise<string> {
   const drive = getDrive(driveIdx, env);
   if (!drive) throw new Error(`Drive ${driveIdx} not configured`);
+
+  const key = `${driveIdx}:${drive.refreshToken}`;
+  const current = tokens.get(key);
+  const held = await current?.catch(() => null);
+  if (held && held.exp > Date.now()) return held.token;
+
+  // Another request may have started a new load while this one waited on the old.
+  let load = tokens.get(key);
+  if (!load || load === current) {
+    const started = loadAccessToken(drive, env);
+    tokens.set(key, started);
+    started.catch(() => {
+      if (tokens.get(key) === started) tokens.delete(key);
+    });
+    load = started;
+  }
+  return (await load).token;
+}
+
+async function loadAccessToken(
+  drive: DriveConfig,
+  env: CloudEnv["Bindings"],
+): Promise<CachedToken> {
+  const cacheKey = `auth:${drive.idx}:token`;
+  const cached = await env.KV.get<CachedToken>(cacheKey, "json");
+  if (cached && cached.exp > Date.now()) return cached;
 
   const res = await fetch(TOKEN_BASE_URL, {
     method: "POST",
@@ -58,11 +85,9 @@ export async function getAccessToken(driveIdx: number, env: CloudEnv["Bindings"]
     access_token: string;
     expires_in: number;
   };
-  const exp = Date.now() + (expires_in - 60) * 1000;
-  await env.KV.put(cacheKey, JSON.stringify({ token: access_token, exp }), {
-    expirationTtl: expires_in - 60,
-  });
-  return access_token;
+  const token = { token: access_token, exp: Date.now() + (expires_in - 60) * 1000 };
+  await env.KV.put(cacheKey, JSON.stringify(token), { expirationTtl: expires_in - 60 });
+  return token;
 }
 
 // Reads every file of a folder from Drive, every page. A shortcut comes back as itself, with its
@@ -105,26 +130,14 @@ export async function listDriveFolder(
   return files;
 }
 
-const rootIdKey = (driveIdx: number) => `rootid:${driveIdx}`;
-
-// The real ID of a drive's root as the crawl stored it, or null while no crawl has. Rows and change
-// feeds match that ID, not the `root` alias. Never reads Google, so a page can call it.
-export async function getRootId(
-  driveIdx: number,
-  folderId: string,
-  env: CloudEnv["Bindings"],
-): Promise<string | null> {
-  return folderId === "root" ? env.KV.get(rootIdKey(driveIdx)) : folderId;
-}
-
-// Like `getRootId`, and asks Google when the crawl has not stored the ID yet.
+// The real ID behind a configured root. Rows and change feeds hold that ID, never the `root` alias
+// of a My Drive, so only that alias costs a request. The crawl stores the answer in `sync_state`.
 export async function resolveFolderId(
   driveIdx: number,
   folderId: string,
   env: CloudEnv["Bindings"],
 ): Promise<string> {
-  const cached = await getRootId(driveIdx, folderId, env);
-  if (cached) return cached;
+  if (folderId !== "root") return folderId;
 
   const token = await getAccessToken(driveIdx, env);
   const res = await fetch(`${FILES_BASE_URL}/root?fields=id`, {
@@ -133,7 +146,6 @@ export async function resolveFolderId(
   if (!res.ok) throw new Error(`Root folder lookup failed: ${res.status}`);
 
   const { id } = (await res.json()) as { id: string };
-  await env.KV.put(rootIdKey(driveIdx), id);
   return id;
 }
 

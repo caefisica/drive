@@ -63,18 +63,42 @@ async function highlight(code: string, filename: string): Promise<string> {
 
 const markdown = new MarkdownIt({ html: false, linkify: true, typographer: true });
 
+type PreviewFile = {
+  id: string;
+  name: string;
+  size?: number;
+  modifiedTime?: string;
+  kind: FileKind;
+};
+
+// A rendered preview stays in KV while the file is unchanged: the key names the modification
+// time, so an edit reads a new key and the old one expires.
+const PREVIEW_TTL_SECONDS = 7 * 24 * 3600;
+
+function previewKey(driveIdx: number, file: PreviewFile): string | null {
+  return file.modifiedTime ? `preview:${driveIdx}:${file.id}:${file.modifiedTime}` : null;
+}
+
 // The HTML a file page shows for a code or Markdown file, or null when it shows none.
 export async function renderPreview(
   driveIdx: number,
-  file: { id: string; name: string; size?: number; kind: FileKind },
+  file: PreviewFile,
   env: CloudEnv["Bindings"],
 ): Promise<string | null> {
   if (file.kind !== "code" && file.kind !== "markdown") return null;
   if ((file.size ?? 0) > PREVIEW_MAX_BYTES) return null;
 
+  const key = previewKey(driveIdx, file);
+  const cached = key ? await env.KV.get(key) : null;
+  if (cached !== null) return cached;
+
   const res = await fetchFileMedia(driveIdx, file.id, env);
   if (!res.ok) return null;
 
   const text = await res.text();
-  return file.kind === "markdown" ? markdown.render(text) : highlight(text, file.name);
+  const html = file.kind === "markdown" ? markdown.render(text) : await highlight(text, file.name);
+
+  // A full write quota or a write to the same key within a second only costs the cache.
+  if (key) await env.KV.put(key, html, { expirationTtl: PREVIEW_TTL_SECONDS }).catch(() => {});
+  return html;
 }

@@ -18,7 +18,13 @@ const local = vi.hoisted(() => ({
 }));
 
 vi.mock("void/queues", () => ({
-  queues: { crawl: { send: async (body: unknown) => void local.queued.push(body) } },
+  queues: {
+    crawl: {
+      send: async (body: unknown) => void local.queued.push(body),
+      sendBatch: async (batch: { body: unknown }[]) =>
+        void local.queued.push(...batch.map((message) => message.body)),
+    },
+  },
 }));
 
 const WEBHOOK_SECRET = "test-webhook-secret";
@@ -228,6 +234,11 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     }
   }
 
+  const searchUrls = async (q: string) => {
+    const response = await request(searchApp, `/?q=${encodeURIComponent(q)}`);
+    return ((await response.json()) as { hits: { url: string }[] }).hits.map((hit) => hit.url);
+  };
+
   const resolve = async (segments: string[]) => {
     const read = await readPath(0, segments, env as never, { list: false });
     return read.status === "found" ? read : null;
@@ -394,8 +405,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     await init({ crawled: true });
     fake.put(file("A2", "a.txt", "D1"));
 
-    const html = await (await request(searchApp, "/?q=a.txt")).text();
-    const href = /href="([^"]+)"/.exec(html)![1];
+    const [href] = await searchUrls("a.txt");
     const segments = href.split("/").slice(2).filter(Boolean).map(decodeURIComponent);
 
     expect(await resolve(segments)).toMatchObject({ finalId: "A1" });
@@ -405,8 +415,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     await init({ crawled: true });
     fake.put(folder("D2", "Docs", root));
 
-    const html = await (await request(searchApp, "/?q=a.txt")).text();
-    const href = /href="([^"]+)"/.exec(html)![1];
+    const [href] = await searchUrls("a.txt");
     const segments = href.split("/").slice(2).filter(Boolean).map(decodeURIComponent);
 
     expect(await resolve(segments)).toMatchObject({ finalId: "A1" });
@@ -417,9 +426,9 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     mutate(root);
     await runIncrementalSync(0, env as never);
 
-    const html = await (await request(searchApp, "/?q=a.txt")).text();
-
-    expect(html).toContain(`href="/0/Docs${sfx("D1")}/a.txt${sfx("A1")}"`);
-    expect(html).toContain(`href="/0/Docs${sfx("D1")}/a.txt${sfx("A2")}"`);
+    expect(await searchUrls("a.txt")).toEqual([
+      `/0/Docs${sfx("D1")}/a.txt${sfx("A1")}`,
+      `/0/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
+    ]);
   });
 });

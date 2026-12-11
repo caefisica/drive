@@ -3,4 +3,7 @@
   "compatibility_date": "2026-08-30",
   "d1_databases": [{ "binding": "DB", "database_name": "test", "database_id": "local" }],
   "kv_namespaces": [{ "binding": "KV", "id": "local" }],
+  "ratelimits": [
+    { "name": "UNLOCK_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+  ],
 }
