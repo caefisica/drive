@@ -61,6 +61,10 @@ bun run db:generate
 
 Commit the new SQL file and its `meta` snapshot with the schema change.
 
+`void deploy` refuses a migration that drops or deletes data unless its first
+line is `-- void:allow-destructive`. Add it only when the data can be lost: the
+D1 tables are an index of Google Drive, and the crawl rebuilds them.
+
 ## Documentation
 
 `bun run lint` checks Markdown at 80 columns with prose wrapped, from the `fmt`

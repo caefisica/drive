@@ -1,3 +1,4 @@
+-- void:allow-destructive
 CREATE TABLE `crawl_pending` (
 	`drive_idx` integer NOT NULL,
 	`folder_id` text NOT NULL,
