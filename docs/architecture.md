@@ -298,6 +298,13 @@ runs as one transaction. The table types come from the drizzle schema in
 one source of truth for columns. The camel-case plugin maps `driveIdx` to
 `drive_idx`.
 
+D1 bills and caps the rows a query reads, and it keeps no table statistics. The
+planner therefore guesses a join order. A guess that put `drive_items` in the
+outer loop of the path walk read the whole drive on every page view. A join
+whose order matters is written as a `CROSS JOIN`, which SQLite never reorders.
+[src/services/read-cost.test.ts](../src/services/read-cost.test.ts) holds the
+page, search and crawl paths to a budget of rows read on a 3,100-file drive.
+
 A module imports another folder's module through the aliases in `package.json`
 `imports`, `#src/*` and `#db/*`, and a sibling with `./`. They live there and
 not in `tsconfig.json` `paths`, because Void writes its own `paths` and a

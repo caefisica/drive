@@ -74,18 +74,17 @@ function walk(driveIdx: number, configuredRoot: string, segments: string[]) {
           root.as("target"),
           sql<string | null>`null`.as("item"),
         ])
+        // SQLite keeps the order of a CROSS JOIN. D1 has no table statistics, so an inner join
+        // let the planner scan the whole drive and probe the walk for each row.
         .unionAll((eb) =>
           eb
             .selectFrom("walk as w")
-            .innerJoin("segs as s", (join) =>
-              join.on((on) => on("s.pos", "=", on("w.pos", "+", 1))),
-            )
-            .innerJoin("driveItems as d", (join) =>
-              join
-                .on("d.driveIdx", "=", driveIdx)
-                .onRef("d.parentId", "=", "w.target")
-                .onRef("d.name", "=", "s.name"),
-            )
+            .crossJoin("segs as s")
+            .crossJoin("driveItems as d")
+            .where((w) => w("s.pos", "=", w("w.pos", "+", 1)))
+            .where("d.driveIdx", "=", driveIdx)
+            .whereRef("d.parentId", "=", "w.target")
+            .whereRef("d.name", "=", "s.name")
             .where("d.name", "!=", PASSWORD_FILE)
             .where((w) =>
               w.or([
