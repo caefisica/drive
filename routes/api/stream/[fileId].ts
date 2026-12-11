@@ -1,7 +1,9 @@
 import { defineHandler } from "void";
-import { parseDriveIdx } from "../../../src/config";
-import { getAccessToken } from "../../../src/integrations/google-drive";
-import { verifyStreamToken } from "../../../src/services/crypto";
+import { parseDriveIdx } from "#src/config";
+import { fetchFileMedia } from "#src/integrations/google-drive";
+import { verifyStreamToken } from "#src/services/crypto";
+
+const PASSED_HEADERS = ["Content-Type", "Content-Length", "Content-Range", "Last-Modified", "ETag"];
 
 export const GET = defineHandler(async (c) => {
   const fileId = c.req.param("fileId");
@@ -14,21 +16,10 @@ export const GET = defineHandler(async (c) => {
     return c.json({ error: "forbidden" }, 403);
   }
 
-  const accessToken = await getAccessToken(driveIdx, c.env);
-  const range = c.req.header("Range");
-
-  const upstream = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        ...(range ? { Range: range } : {}),
-      },
-    },
-  );
+  const upstream = await fetchFileMedia(driveIdx, fileId, c.env, c.req.header("Range"));
 
   const headers = new Headers();
-  for (const key of ["Content-Type", "Content-Length", "Content-Range", "Last-Modified", "ETag"]) {
+  for (const key of PASSED_HEADERS) {
     const val = upstream.headers.get(key);
     if (val) headers.set(key, val);
   }

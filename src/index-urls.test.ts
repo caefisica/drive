@@ -1,16 +1,17 @@
-import { drizzle } from "drizzle-orm/d1";
 import { Hono, type Context } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
 
-import { crawlPending, driveItems, syncState } from "../db/schema";
 import cron from "../crons/sync";
 import crawl from "../queues/crawl";
-import { resolvePath } from "./services/listing";
-import { itemUrls } from "./services/item-urls";
-import { runIncrementalSync } from "./services/drive-sync";
-import { FakeDrive, file, folder } from "./test-support/fake-drive";
-import { bindings } from "./test-support/platform";
+import { all, db } from "#src/db";
+import { readPath } from "#src/services/listing";
+import { itemUrls } from "#src/services/item-urls";
+import { runIncrementalSync } from "#src/services/drive-sync";
+import { FakeDrive, file, folder } from "#src/test-support/fake-drive";
+import { bindings } from "#src/test-support/platform";
+
+const indexRows = () => all(d1, db.selectFrom("driveItems").selectAll());
 
 const local = vi.hoisted(() => ({
   queued: [] as unknown[],
@@ -159,9 +160,7 @@ async function clearKv(prefix?: string) {
 }
 
 async function urlsOfIndex(): Promise<Record<string, string>> {
-  const rows = await drizzle(d1).select().from(driveItems);
-
-  return Object.fromEntries(await itemUrls(drizzle(d1), rows, env as never));
+  return Object.fromEntries(await itemUrls(await indexRows(), env as never));
 }
 
 // The URL names a visitor sees in a folder, from the page loader.
@@ -195,9 +194,9 @@ beforeAll(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await drizzle(d1).delete(driveItems);
-  await drizzle(d1).delete(syncState);
-  await drizzle(d1).delete(crawlPending);
+  await all(d1, db.deleteFrom("driveItems"));
+  await all(d1, db.deleteFrom("syncState"));
+  await all(d1, db.deleteFrom("crawlPending"));
   await clearKv();
   local.queued.length = 0;
 });
@@ -229,11 +228,14 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     }
   }
 
-  const resolve = (segments: string[]) => resolvePath(0, segments, root, env as never);
+  const resolve = async (segments: string[]) => {
+    const read = await readPath(0, segments, env as never, { list: false });
+    return read.status === "found" ? read : null;
+  };
 
   async function expectIndexAndPagesToAgree() {
     const expected: Record<string, string> = expectedUrls;
-    const rows = await drizzle(d1).select().from(driveItems);
+    const rows = await indexRows();
 
     expect(rows.map((row) => row.id).sort()).toEqual(Object.keys(expected).sort());
     expect(await urlsOfIndex()).toEqual(expected);
@@ -384,7 +386,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     release();
     await crawling;
 
-    const rows = await drizzle(d1).select().from(driveItems);
+    const rows = await indexRows();
     expect(rows.find((row) => row.id === "T1")).toMatchObject({ parentId: "D1" });
   });
 

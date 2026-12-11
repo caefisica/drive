@@ -2,8 +2,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { getRootId, listDriveFolder, resolveFolderId } from "./google-drive";
-import { FakeDrive, file } from "../test-support/fake-drive";
-import { bindings } from "../test-support/platform";
+import { FakeDrive, file } from "#src/test-support/fake-drive";
+import { bindings } from "#src/test-support/platform";
 
 const drives = [
   {

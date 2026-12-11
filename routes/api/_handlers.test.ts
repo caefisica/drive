@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
 
-import { signStreamToken } from "../../src/services/crypto";
-import { bindings } from "../../src/test-support/platform";
+import { signStreamToken } from "#src/services/crypto";
+import { bindings } from "#src/test-support/platform";
 
 const STREAM_SECRET = "test-stream-secret";
 const UNLOCK_SECRET = "test-unlock-secret";

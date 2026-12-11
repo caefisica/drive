@@ -1,6 +1,6 @@
 import { vi } from "vite-plus/test";
 
-import { FOLDER_MIME } from "../integrations/google-drive";
+import { FOLDER_MIME } from "#src/integrations/google-drive";
 
 export type FakeFile = {
   id: string;

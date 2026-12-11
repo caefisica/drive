@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
-import { parseDriveIdx } from "../../../src/config";
-import { secretsEqual } from "../../../src/services/crypto";
-import { syncDrive } from "../../../src/services/drive-sync";
+import { parseDriveIdx } from "#src/config";
+import { secretsEqual } from "#src/services/crypto";
+import { syncDrive } from "#src/services/drive-sync";
 
 export const POST = defineHandler(async (c) => {
   const channelToken = c.req.header("x-goog-channel-token") ?? "";

@@ -1,19 +1,18 @@
-import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { crawlPending, driveItems, syncState } from "../../db/schema";
-import { FOLDER_MIME, resolveFolderId } from "../integrations/google-drive";
-import { FakeDrive, file, folder, type FakeFile } from "../test-support/fake-drive";
-import { bindings } from "../test-support/platform";
+import { FOLDER_MIME, resolveFolderId } from "#src/integrations/google-drive";
+import { FakeDrive, file, folder, type FakeFile } from "#src/test-support/fake-drive";
+import { bindings } from "#src/test-support/platform";
+import { clearTables, insertRows } from "#src/test-support/tables";
 import { crawlFolder, initializeSyncState } from "./drive-sync";
-import { crawledRoot, listFolder, resolvePath } from "./listing";
+import { readPath } from "./listing";
 
 vi.mock("void/queues", () => ({ queues: { crawl: { send: vi.fn() } } }));
 
 const ROOT = "0ARealRoot";
 const creds = { name: "d", clientId: "c", clientSecret: "s", refreshToken: "r" };
 
-let env: Parameters<typeof listFolder>[2];
+let env: Parameters<typeof readPath>[2];
 let fake: FakeDrive;
 
 // Runs the crawl as the queue does: from the root, one message per folder.
@@ -26,10 +25,20 @@ async function crawlAll() {
   }
 }
 
-const idsIn = async (folderId: string) => (await listFolder(0, folderId, env)).map((f) => f.id);
+const read = (...segments: string[]) => readPath(0, segments, env, { list: true });
 
-const resolve = async (...segments: string[]) =>
-  (await resolvePath(0, segments, ROOT, env))?.finalId ?? null;
+const listing = async (...segments: string[]) => {
+  const result = await read(...segments);
+  return result.status === "found" ? result.listing : null;
+};
+
+const idsIn = async (...segments: string[]) =>
+  (await listing(...segments))?.map((f) => f.id) ?? null;
+
+const resolve = async (...segments: string[]) => {
+  const result = await read(...segments);
+  return result.status === "found" ? result.finalId : null;
+};
 
 beforeEach(() => {
   fake = new FakeDrive(ROOT);
@@ -42,49 +51,56 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  const db = drizzle(env.DB);
-  await db.delete(driveItems);
-  await db.delete(syncState);
-  await db.delete(crawlPending);
+  await clearTables(env.DB, "driveItems", "syncState", "crawlPending");
 });
 
-describe("crawledRoot", () => {
-  it("answers null until the crawl has read every folder", async () => {
+describe("readPath before the crawl", () => {
+  it("answers not crawled until the crawl has read every folder", async () => {
     fake.put(folder("D", "Docs", ROOT), file("A", "a.txt", "D"));
-    expect(await crawledRoot(0, env)).toBeNull();
+    expect(await read()).toEqual({ status: "not-crawled" });
 
     await initializeSyncState(0, ROOT, env);
-    expect(await crawledRoot(0, env)).toBeNull();
+    expect(await read()).toEqual({ status: "not-crawled" });
 
     const { folderIds } = await crawlFolder(0, ROOT, env);
-    expect(await crawledRoot(0, env)).toBeNull();
+    expect(await read("Docs")).toEqual({ status: "not-crawled" });
 
     await crawlFolder(0, folderIds[0], env);
-    expect(await crawledRoot(0, env)).toBe(ROOT);
+    expect(await read("Docs")).toMatchObject({ status: "found", finalId: "D" });
   });
 
-  it("answers null for a drive that is not configured", async () => {
-    expect(await crawledRoot(3, env)).toBeNull();
+  it("answers not found for a drive that is not configured", async () => {
+    expect(await readPath(3, [], env, { list: true })).toEqual({ status: "not-found" });
   });
 
-  it("answers the real root of a My Drive, and null while that root is not stored", async () => {
+  it("starts a My Drive at its real root, and waits while that root is not stored", async () => {
     const myDrive = {
       ...env,
       DRIVES: JSON.stringify([{ ...creds, kind: "my_drive", rootId: "root" }]),
     };
-    await drizzle(myDrive.DB).insert(syncState).values({ driveIdx: 0, crawledAt: 1 });
+    await insertRows(myDrive.DB, "syncState", { driveIdx: 0, crawledAt: 1 });
+    await insertRows(myDrive.DB, "driveItems", {
+      id: "a",
+      driveIdx: 0,
+      parentId: ROOT,
+      name: "a.txt",
+      mimeType: "text/plain",
+    });
     await myDrive.KV.delete("rootid:0");
 
-    expect(await crawledRoot(0, myDrive)).toBeNull();
+    expect(await readPath(0, [], myDrive, { list: true })).toEqual({ status: "not-crawled" });
 
     expect(await resolveFolderId(0, "root", myDrive)).toBe(ROOT);
-    expect(await crawledRoot(0, myDrive)).toBe(ROOT);
+    expect(await readPath(0, ["a.txt"], myDrive, { list: false })).toMatchObject({
+      ids: ["root", "a"],
+      finalId: "a",
+    });
 
     await myDrive.KV.delete("rootid:0");
   });
 });
 
-describe("listFolder", () => {
+describe("readPath listing", () => {
   it("lists folders first, then names without regard to case, then the newest file", async () => {
     fake.put(
       file("b", "b.txt", ROOT),
@@ -96,21 +112,21 @@ describe("listFolder", () => {
     );
     await crawlAll();
 
-    expect(await idsIn(ROOT)).toEqual(["y", "z", "A", "b", "new", "old"]);
+    expect(await idsIn()).toEqual(["y", "z", "A", "b", "new", "old"]);
   });
 
-  it("lists only the folder it is given", async () => {
+  it("lists only the folder the path names", async () => {
     fake.put(folder("D", "Docs", ROOT), file("A", "a.txt", "D"), file("T", "top.txt", ROOT));
     await crawlAll();
 
-    expect(await idsIn("D")).toEqual(["A"]);
+    expect(await idsIn("Docs")).toEqual(["A"]);
   });
 
   it("gives the files of a shared name a URL name that carries the ID", async () => {
     fake.put(file("a", "x.txt", ROOT), file("b", "x.txt", ROOT), file("c", "y.txt", ROOT));
     await crawlAll();
 
-    expect((await listFolder(0, ROOT, env)).map((f) => [f.id, f.urlName])).toEqual([
+    expect((await listing())?.map((f) => [f.id, f.urlName])).toEqual([
       ["a", "x.txt (dupID: a)"],
       ["b", "x.txt (dupID: b)"],
       ["c", "y.txt"],
@@ -122,7 +138,7 @@ describe("listFolder", () => {
     fake.put(file("b", "b.txt", ROOT));
     await crawlAll();
 
-    expect(await listFolder(0, ROOT, env)).toEqual([
+    expect(await listing()).toEqual([
       {
         id: "a",
         name: "a.txt",
@@ -142,39 +158,48 @@ describe("listFolder", () => {
     );
     await crawlAll();
 
-    expect(await listFolder(0, ROOT, env)).toMatchObject([
+    expect(await listing()).toMatchObject([
       { id: "link", name: "Shared", mimeType: FOLDER_MIME },
       { id: "A" },
     ]);
   });
 
   it("leaves out the .password file", async () => {
-    await drizzle(env.DB)
-      .insert(driveItems)
-      .values([
-        { id: "a", driveIdx: 0, parentId: ROOT, name: "a.txt", mimeType: "text/plain" },
-        { id: "p", driveIdx: 0, parentId: ROOT, name: ".password", mimeType: "text/plain" },
-      ]);
+    await insertRows(env.DB, "syncState", { driveIdx: 0, crawledAt: 1 });
+    await insertRows(env.DB, "driveItems", [
+      { id: "a", driveIdx: 0, parentId: ROOT, name: "a.txt", mimeType: "text/plain" },
+      { id: "p", driveIdx: 0, parentId: ROOT, name: ".password", mimeType: "text/plain" },
+    ]);
 
-    expect(await idsIn(ROOT)).toEqual(["a"]);
+    expect(await idsIn()).toEqual(["a"]);
   });
 
-  it("lists nothing for a folder the index does not hold", async () => {
-    expect(await idsIn("unknown")).toEqual([]);
+  it("lists nothing for a folder the index holds no file of", async () => {
+    fake.put(folder("E", "Empty", ROOT));
+    await crawlAll();
+
+    expect(await idsIn("Empty")).toEqual([]);
   });
 
-  it("lists a drive from the index alone", async () => {
+  it("reads no listing when the caller asks for none", async () => {
     fake.put(file("a", "a.txt", ROOT));
+    await crawlAll();
+
+    expect(await readPath(0, [], env, { list: false })).toMatchObject({ listing: null });
+  });
+
+  it("reads a drive from the index alone", async () => {
+    fake.put(folder("D", "Docs", ROOT), file("a", "a.txt", "D"));
     await crawlAll();
     const requests = fake.requests.length;
 
-    await listFolder(0, ROOT, env);
+    await read("Docs");
 
     expect(fake.requests).toHaveLength(requests);
   });
 });
 
-describe("resolvePath", () => {
+describe("readPath resolution", () => {
   it("finds the file a plain name belongs to", async () => {
     fake.put(file("a", "a.txt", ROOT), file("b", "b.txt", ROOT));
     await crawlAll();
@@ -204,7 +229,8 @@ describe("resolvePath", () => {
   it.each([".password", ".password (dupID: p)"])(
     "finds nothing for %s, the file listings hide",
     async (segment) => {
-      await drizzle(env.DB).insert(driveItems).values({
+      await insertRows(env.DB, "syncState", { driveIdx: 0, crawledAt: 1 });
+      await insertRows(env.DB, "driveItems", {
         id: "p",
         driveIdx: 0,
         parentId: ROOT,
@@ -212,7 +238,7 @@ describe("resolvePath", () => {
         mimeType: "text/plain",
       });
 
-      expect(await resolve(segment)).toBeNull();
+      expect(await read(segment)).toEqual({ status: "not-found" });
     },
   );
 
@@ -220,7 +246,7 @@ describe("resolvePath", () => {
     fake.put(file("a", "a.txt", ROOT));
     await crawlAll();
 
-    expect(await resolve("missing.txt")).toBeNull();
+    expect(await read("missing.txt")).toEqual({ status: "not-found" });
   });
 
   it("does not pick one of two files that share a plain name", async () => {
@@ -277,10 +303,10 @@ describe("resolvePath", () => {
     );
     await crawlAll();
 
-    const resolved = await resolvePath(0, ["Shortcut"], ROOT, env);
+    const resolved = await read("Shortcut");
 
-    expect(resolved).toMatchObject({ ids: ["0ARealRoot", "T"], finalId: "T" });
-    expect(await idsIn(resolved!.finalId)).toEqual(["A"]);
+    expect(resolved).toMatchObject({ ids: [ROOT, "T"], finalId: "T" });
+    expect(await idsIn("Shortcut")).toEqual(["A"]);
   });
 
   it("resolves a path through folders and describes the last file", async () => {
@@ -290,15 +316,20 @@ describe("resolvePath", () => {
     });
     await crawlAll();
 
-    expect(await resolvePath(0, ["Docs", "Sub", "notes.md"], ROOT, env)).toEqual({
+    expect(await readPath(0, ["Docs", "Sub", "notes.md"], env, { list: false })).toEqual({
+      status: "found",
       ids: [ROOT, "D", "S", "N"],
       finalId: "N",
       item: { id: "N", name: "notes.md", mimeType: "text/plain", size: 5, modifiedTime: undefined },
+      listing: null,
     });
   });
 
   it("names the root, with no item, for a path of no segment", async () => {
-    expect(await resolvePath(0, [], ROOT, env)).toEqual({ ids: [ROOT], finalId: ROOT, item: null });
+    fake.put(file("a", "a.txt", ROOT));
+    await crawlAll();
+
+    expect(await read()).toMatchObject({ ids: [ROOT], finalId: ROOT, item: null });
   });
 
   it("looks inside the folder the previous segment names", async () => {
@@ -316,6 +347,13 @@ describe("resolvePath", () => {
     expect(await resolve("a.txt", "b.txt")).toBeNull();
   });
 
+  it("finds nothing below a segment that names nothing", async () => {
+    fake.put(folder("D", "Docs", ROOT), file("a", "a.txt", "D"));
+    await crawlAll();
+
+    expect(await read("Missing", "a.txt")).toEqual({ status: "not-found" });
+  });
+
   it("resolves every URL name a listing shows to the file it was shown for", async () => {
     const files: FakeFile[] = [
       folder("D1", "Docs", ROOT),
@@ -328,7 +366,7 @@ describe("resolvePath", () => {
     fake.put(...files);
     await crawlAll();
 
-    for (const { id, urlName } of await listFolder(0, ROOT, env)) {
+    for (const { id, urlName } of (await listing()) ?? []) {
       expect(await resolve(urlName), urlName).toBe(id);
     }
   });

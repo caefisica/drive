@@ -1,15 +1,14 @@
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { crawlPending, driveItems, driveRemovals, syncState } from "../../db/schema";
-import type * as GoogleDrive from "../integrations/google-drive";
-import type { DriveChange, DriveChangesResult, DriveFile } from "../integrations/google-drive";
-import { fetchChanges, getStartPageToken, listDriveFolder } from "../integrations/google-drive";
+import { all, db } from "#src/db";
+import type * as GoogleDrive from "#src/integrations/google-drive";
+import type { DriveChange, DriveChangesResult, DriveFile } from "#src/integrations/google-drive";
+import { fetchChanges, getStartPageToken, listDriveFolder } from "#src/integrations/google-drive";
+import { bindings } from "#src/test-support/platform";
+import { clearTables, insertRows, rowsOf } from "#src/test-support/tables";
 import { crawlFolder, initializeSyncState, runIncrementalSync, syncDrive } from "./drive-sync";
-import { bindings } from "../test-support/platform";
 
-vi.mock("../integrations/google-drive", async (importOriginal) => ({
+vi.mock("#src/integrations/google-drive", async (importOriginal) => ({
   ...(await importOriginal<typeof GoogleDrive>()),
   fetchChanges: vi.fn(),
   getStartPageToken: vi.fn(),
@@ -61,27 +60,22 @@ function page(changes: DriveChange[], next: Partial<DriveChangesResult>): DriveC
 }
 
 const stateOf = async () =>
-  (await drizzle(env.DB).select().from(syncState).where(eq(syncState.driveIdx, 0)))[0];
+  (await all(env.DB, db.selectFrom("syncState").selectAll().where("driveIdx", "=", 0)))[0];
 
 beforeAll(() => {
   env = bindings() as unknown as Env;
 });
 
 beforeEach(async () => {
-  const db = drizzle(env.DB);
-  await db.delete(driveItems);
-  await db.delete(driveRemovals);
-  await db.delete(syncState);
-  await db.delete(crawlPending);
-  await db.insert(syncState).values({ driveIdx: 0, pageToken: "start", status: "idle" });
+  await clearTables(env.DB, "driveItems", "driveRemovals", "syncState", "crawlPending");
+  await insertRows(env.DB, "syncState", { driveIdx: 0, pageToken: "start", status: "idle" });
   vi.mocked(fetchChanges).mockReset();
   vi.mocked(listDriveFolder).mockReset();
 });
 
 describe("runIncrementalSync", () => {
   it("applies every page of changes and stores the next page token", async () => {
-    const db = drizzle(env.DB);
-    await db.insert(driveItems).values({
+    await insertRows(env.DB, "driveItems", {
       id: "gone",
       driveIdx: 0,
       name: "gone.txt",
@@ -98,11 +92,9 @@ describe("runIncrementalSync", () => {
 
     await runIncrementalSync(0, env);
 
-    const ids = (await db.select().from(driveItems)).map((row) => row.id).sort();
+    const ids = (await rowsOf(env.DB, "driveItems")).map((row) => row.id).sort();
     expect(ids).toEqual(["a", "b", "c"]);
-
-    const [state] = await db.select().from(syncState).where(eq(syncState.driveIdx, 0));
-    expect(state).toMatchObject({ pageToken: "next", status: "idle" });
+    expect(await stateOf()).toMatchObject({ pageToken: "next", status: "idle" });
   });
 
   it("stores a changed file's own name and parent, whether or not its folder is indexed", async () => {
@@ -114,7 +106,7 @@ describe("runIncrementalSync", () => {
 
     await runIncrementalSync(0, withDrives(1));
 
-    expect(await drizzle(env.DB).select().from(driveItems)).toEqual([
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([
       expect.objectContaining({ id: "f", name: "a.txt", parentId: "unindexed-folder" }),
       expect.objectContaining({ id: "g", name: "b.txt", parentId: "root" }),
     ]);
@@ -142,30 +134,38 @@ describe("runIncrementalSync", () => {
 
     await runIncrementalSync(0, withDrives(1));
 
-    expect(await drizzle(env.DB).select().from(driveItems)).toMatchObject([
+    expect(await rowsOf(env.DB, "driveItems")).toMatchObject([
       { id: "link", parentId: "root", mimeType: FOLDER, shortcutTargetId: "target" },
     ]);
   });
 
   it("follows a rename and a move of a file it already holds", async () => {
-    await drizzle(env.DB)
-      .insert(driveItems)
-      .values({ id: "f", driveIdx: 0, parentId: "a", name: "old.txt", mimeType: "text/plain" });
+    await insertRows(env.DB, "driveItems", {
+      id: "f",
+      driveIdx: 0,
+      parentId: "a",
+      name: "old.txt",
+      mimeType: "text/plain",
+    });
     vi.mocked(fetchChanges).mockResolvedValueOnce(
       page([change("f", "new.txt", "b")], { newStartPageToken: "next" }),
     );
 
     await runIncrementalSync(0, withDrives(1));
 
-    expect(await drizzle(env.DB).select().from(driveItems)).toEqual([
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([
       expect.objectContaining({ id: "f", name: "new.txt", parentId: "b" }),
     ]);
   });
 
   it("does not index a password file, and drops a row renamed to that name", async () => {
-    await drizzle(env.DB)
-      .insert(driveItems)
-      .values({ id: "f", driveIdx: 0, parentId: "root", name: "a.txt", mimeType: "text/plain" });
+    await insertRows(env.DB, "driveItems", {
+      id: "f",
+      driveIdx: 0,
+      parentId: "root",
+      name: "a.txt",
+      mimeType: "text/plain",
+    });
     vi.mocked(fetchChanges).mockResolvedValueOnce(
       page([change("f", ".password", "root"), change("g", ".password", "root")], {
         newStartPageToken: "next",
@@ -174,7 +174,7 @@ describe("runIncrementalSync", () => {
 
     await runIncrementalSync(0, withDrives(1));
 
-    expect(await drizzle(env.DB).select().from(driveItems)).toEqual([]);
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
   });
 
   it("holds two files of one name in one folder, each under its own ID", async () => {
@@ -186,7 +186,7 @@ describe("runIncrementalSync", () => {
 
     await runIncrementalSync(0, withDrives(1));
 
-    const rows = await drizzle(env.DB).select().from(driveItems);
+    const rows = await rowsOf(env.DB, "driveItems");
     expect(rows.map((row) => `${row.id}:${row.name}`).sort((a, b) => a.localeCompare(b))).toEqual([
       "a:dup.txt",
       "b:dup.txt",
@@ -194,9 +194,8 @@ describe("runIncrementalSync", () => {
   });
 
   it("forgets removals older than an hour and keeps newer ones", async () => {
-    const db = drizzle(env.DB);
     const hour = 60 * 60 * 1000;
-    await db.insert(driveRemovals).values([
+    await insertRows(env.DB, "driveRemovals", [
       { id: "stale", driveIdx: 0, feedSeq: 1, removedAt: Date.now() - hour - 1000 },
       { id: "recent", driveIdx: 0, feedSeq: 1, removedAt: Date.now() - hour + 60_000 },
     ]);
@@ -206,7 +205,7 @@ describe("runIncrementalSync", () => {
 
     await runIncrementalSync(0, withDrives(1));
 
-    const ids = (await db.select().from(driveRemovals)).map((r) => r.id).sort();
+    const ids = (await rowsOf(env.DB, "driveRemovals")).map((r) => r.id).sort();
     expect(ids).toEqual(["new", "recent"]);
   });
 
@@ -219,11 +218,8 @@ describe("runIncrementalSync", () => {
 
     await expect(runIncrementalSync(0, env)).rejects.toThrow();
 
-    const db = drizzle(env.DB);
-    expect(await db.select().from(driveItems)).toEqual([]);
-
-    const [state] = await db.select().from(syncState).where(eq(syncState.driveIdx, 0));
-    expect(state).toMatchObject({ pageToken: "start", status: "error" });
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
+    expect(await stateOf()).toMatchObject({ pageToken: "start", status: "error" });
   });
 });
 
@@ -233,7 +229,7 @@ describe("syncDrive", () => {
   });
 
   it("queues the crawl init message for a drive that was never indexed", async () => {
-    await drizzle(env.DB).delete(syncState);
+    await clearTables(env.DB, "syncState");
 
     await syncDrive(0, withDrives(1));
 
@@ -251,7 +247,7 @@ describe("syncDrive", () => {
   });
 
   it("queues nothing for a drive index that is not configured", async () => {
-    await drizzle(env.DB).delete(syncState);
+    await clearTables(env.DB, "syncState");
 
     await syncDrive(3, withDrives(1));
 
@@ -262,7 +258,7 @@ describe("syncDrive", () => {
     const HOUR = 60 * 60 * 1000;
 
     beforeEach(async () => {
-      await drizzle(env.DB).delete(syncState);
+      await clearTables(env.DB, "syncState");
     });
 
     afterEach(() => {
@@ -297,9 +293,11 @@ describe("syncDrive", () => {
 
     it("skips while the in-flight init is under an hour old", async () => {
       vi.useFakeTimers({ now: 10 * HOUR, toFake: ["Date"] });
-      await drizzle(env.DB)
-        .insert(syncState)
-        .values({ driveIdx: 0, status: "crawling", crawlRequestedAt: 10 * HOUR - HOUR + 1 });
+      await insertRows(env.DB, "syncState", {
+        driveIdx: 0,
+        status: "crawling",
+        crawlRequestedAt: 10 * HOUR - HOUR + 1,
+      });
 
       await syncDrive(0, withDrives(1));
 
@@ -308,9 +306,11 @@ describe("syncDrive", () => {
 
     it("queues the init again once the in-flight one is an hour old", async () => {
       vi.useFakeTimers({ now: 10 * HOUR, toFake: ["Date"] });
-      await drizzle(env.DB)
-        .insert(syncState)
-        .values({ driveIdx: 0, status: "crawling", crawlRequestedAt: 10 * HOUR - HOUR });
+      await insertRows(env.DB, "syncState", {
+        driveIdx: 0,
+        status: "crawling",
+        crawlRequestedAt: 10 * HOUR - HOUR,
+      });
 
       await syncDrive(0, withDrives(1));
 
@@ -321,8 +321,8 @@ describe("syncDrive", () => {
     it("queues the init for a row left in error or idle without a token", async () => {
       for (const status of ["error", "idle"] as const) {
         sendCrawl.mockClear();
-        await drizzle(env.DB).delete(syncState);
-        await drizzle(env.DB).insert(syncState).values({ driveIdx: 0, status });
+        await clearTables(env.DB, "syncState");
+        await insertRows(env.DB, "syncState", { driveIdx: 0, status });
 
         await syncDrive(0, withDrives(1));
 
@@ -346,11 +346,11 @@ describe("syncDrive", () => {
 
     it("leaves the root as the only folder the crawl has yet to read", async () => {
       vi.mocked(getStartPageToken).mockResolvedValue("tok");
-      await drizzle(env.DB).insert(crawlPending).values({ driveIdx: 0, folderId: "left-over" });
+      await insertRows(env.DB, "crawlPending", { driveIdx: 0, folderId: "left-over" });
 
       await initializeSyncState(0, "real-root", withDrives(1));
 
-      expect(await drizzle(env.DB).select().from(crawlPending)).toEqual([
+      expect(await rowsOf(env.DB, "crawlPending")).toEqual([
         { driveIdx: 0, folderId: "real-root" },
       ]);
     });
@@ -374,7 +374,7 @@ describe("crawlFolder", () => {
     const result = await crawlFolder(0, "root", env);
 
     expect(result.fileCount).toBe(200);
-    expect(await drizzle(env.DB).select().from(driveItems)).toHaveLength(200);
+    expect(await rowsOf(env.DB, "driveItems")).toHaveLength(200);
   });
 
   it("returns the folders to crawl next and counts the files", async () => {
@@ -398,7 +398,7 @@ describe("crawlFolder", () => {
 
     const result = await crawlFolder(0, "dir", env);
 
-    expect(await drizzle(env.DB).select().from(driveItems)).toMatchObject([
+    expect(await rowsOf(env.DB, "driveItems")).toMatchObject([
       { id: "link", parentId: "dir", mimeType: FOLDER, shortcutTargetId: "target" },
     ]);
     // The target is read where it lives. Following the shortcut could loop through a parent.
@@ -425,12 +425,12 @@ describe("crawlFolder", () => {
     vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
     await crawlFolder(0, "c", env);
     expect((await stateOf()).crawledAt).not.toBeNull();
-    expect(await drizzle(env.DB).select().from(crawlPending)).toEqual([]);
+    expect(await rowsOf(env.DB, "crawlPending")).toEqual([]);
   });
 
   it("keeps the time the crawl finished when a folder is read again", async () => {
     vi.mocked(listDriveFolder).mockResolvedValue([]);
-    await drizzle(env.DB).update(syncState).set({ crawledAt: 5 });
+    await all(env.DB, db.updateTable("syncState").set({ crawledAt: 5 }));
 
     await crawlFolder(0, "root", env);
 
@@ -445,18 +445,17 @@ describe("crawlFolder", () => {
 
     await crawlFolder(0, "root", env);
 
-    expect(await drizzle(env.DB).select().from(crawlPending)).toHaveLength(120);
+    expect(await rowsOf(env.DB, "crawlPending")).toHaveLength(120);
   });
 
   it("stores nothing for an empty folder", async () => {
     vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
 
     expect(await crawlFolder(0, "root", env)).toEqual({ fileCount: 0, folderIds: [] });
-    expect(await drizzle(env.DB).select().from(driveItems)).toEqual([]);
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
   });
 
   it("updates a re-crawled file that was renamed, moved and resized", async () => {
-    const db = drizzle(env.DB);
     const file = { ...listed("f1", "old.txt"), size: 1 };
 
     vi.mocked(listDriveFolder).mockResolvedValueOnce([file]);
@@ -467,7 +466,7 @@ describe("crawlFolder", () => {
     ]);
     await crawlFolder(0, "folderB", env);
 
-    expect(await db.select().from(driveItems)).toEqual([
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([
       {
         id: "f1",
         driveIdx: 0,
@@ -490,13 +489,14 @@ describe("crawlFolder", () => {
       name: `${id}.txt`,
       mimeType: "text/plain",
     });
-    const idsOf = async () =>
-      (await drizzle(env.DB).select().from(driveItems)).map((r) => r.id).sort();
+    const idsOf = async () => (await rowsOf(env.DB, "driveItems")).map((r) => r.id).sort();
 
     it("removes the folder's rows that the listing lacks, and no other folder's", async () => {
-      await drizzle(env.DB)
-        .insert(driveItems)
-        .values([row("kept", "dir"), row("gone", "dir"), row("elsewhere", "other")]);
+      await insertRows(env.DB, "driveItems", [
+        row("kept", "dir"),
+        row("gone", "dir"),
+        row("elsewhere", "other"),
+      ]);
       vi.mocked(listDriveFolder).mockResolvedValueOnce([listed("kept", "kept.txt")]);
 
       await crawlFolder(0, "dir", env);
@@ -505,9 +505,7 @@ describe("crawlFolder", () => {
     });
 
     it("empties a folder whose listing is empty", async () => {
-      await drizzle(env.DB)
-        .insert(driveItems)
-        .values([row("a", "dir"), row("b", "dir")]);
+      await insertRows(env.DB, "driveItems", [row("a", "dir"), row("b", "dir")]);
       vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
 
       await crawlFolder(0, "dir", env);
@@ -543,7 +541,7 @@ describe("crawlFolder", () => {
     });
 
     it("does not write back a file the feed removed after the listing was read", async () => {
-      await drizzle(env.DB).insert(driveItems).values(row("doomed", "dir"));
+      await insertRows(env.DB, "driveItems", row("doomed", "dir"));
       vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
         const read = [listed("doomed", "doomed.txt"), listed("stays", "stays.txt")];
         vi.mocked(fetchChanges).mockResolvedValueOnce(
@@ -618,7 +616,7 @@ describe("crawlFolder", () => {
         modifiedTime: MODIFIED,
       },
     });
-    const rowOf = async () => (await drizzle(env.DB).select().from(driveItems))[0];
+    const rowOf = async () => (await rowsOf(env.DB, "driveItems"))[0];
 
     async function applyFeed(...changes: DriveChange[]) {
       vi.mocked(fetchChanges).mockResolvedValueOnce(page(changes, { newStartPageToken: "next" }));
@@ -661,9 +659,13 @@ describe("crawlFolder", () => {
     });
 
     it("applies a listing to rows the feed has not written", async () => {
-      await drizzle(env.DB)
-        .insert(driveItems)
-        .values({ id: "f1", driveIdx: 0, parentId: "x", name: "old.txt", mimeType: "text/plain" });
+      await insertRows(env.DB, "driveItems", {
+        id: "f1",
+        driveIdx: 0,
+        parentId: "x",
+        name: "old.txt",
+        mimeType: "text/plain",
+      });
       vi.mocked(listDriveFolder).mockResolvedValueOnce([listing("new.txt")]);
 
       await crawlFolder(0, "folderB", env);
@@ -672,16 +674,14 @@ describe("crawlFolder", () => {
     });
 
     it("applies each change in the feed whatever modified time the row holds", async () => {
-      await drizzle(env.DB)
-        .insert(driveItems)
-        .values({
-          id: "f1",
-          driveIdx: 0,
-          parentId: "x",
-          name: "newer.txt",
-          mimeType: "text/plain",
-          modifiedTime: Date.parse("2026-02-01T00:00:00Z"),
-        });
+      await insertRows(env.DB, "driveItems", {
+        id: "f1",
+        driveIdx: 0,
+        parentId: "x",
+        name: "newer.txt",
+        mimeType: "text/plain",
+        modifiedTime: Date.parse("2026-02-01T00:00:00Z"),
+      });
 
       await applyFeed(move("folderB"));
 

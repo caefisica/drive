@@ -1,8 +1,8 @@
 import { defineQueue } from "void";
 import { queues } from "void/queues";
-import { crawlFolder, initializeSyncState } from "../src/services/drive-sync";
-import { getDrive } from "../src/config";
-import { resolveFolderId } from "../src/integrations/google-drive";
+import { getDrive } from "#src/config";
+import { resolveFolderId } from "#src/integrations/google-drive";
+import { crawlFolder, initializeSyncState } from "#src/services/drive-sync";
 
 type CrawlMessage =
   | { type: "init"; driveIdx: number }

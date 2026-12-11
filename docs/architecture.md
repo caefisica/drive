@@ -18,41 +18,50 @@ queue ── queues/crawl.ts ──────┘          │
 
 ## Code map
 
-| Path                                  | Responsibility                                                                                                                                                                                                                                                                                             |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                                                                                                                                                                            |
-| `src/config.ts`                       | Parses `DRIVES` into `DriveConfig`. A drive's index is its position.                                                                                                                                                                                                                                       |
-| `src/integrations/google-drive.ts`    | Google API calls for tokens, the crawl's folder listing, the root ID and changes, plus file kinds. File bytes are fetched elsewhere: `routes/api/stream/[fileId].ts` (stream), `routes/api/export/[fileId].ts` (export) and the text preview in `pages/[...path].server.ts`. [KV keys](#kv-keys) sit here. |
-| `src/services/listing.ts`             | Reads `drive_items` for pages: whether a drive's crawl is done, a folder's listing in Drive's order, and the walk from URL names to a file.                                                                                                                                                                |
-| `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                                                                                                                                                                        |
-| `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, for search, with every segment named by ID.                                                                                                                                                                                                  |
-| `src/test-support/fake-drive.ts`      | An in-memory Google Drive for tests: listing, lookup and the change feed, with renames, moves and request delays.                                                                                                                                                                                          |
-| `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                                                                                                                                                                        |
-| `src/services/folder-access.ts`       | The `passwd:` key, the unlock cookie, and the lock checks shared by the page loader, `/api/unlock` and search.                                                                                                                                                                                             |
-| `src/services/drive-sync.ts`          | Writes `drive_items`, `drive_removals`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, folder crawl.                                                                                                                                                                                     |
-| `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations.                                                                                                                                                                                                                                                                          |
-| `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader resolves the path in D1, checks passwords, and returns a directory or file view.                                                                                                                                                             |
-| `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                                                                                                                                                                  |
-| `routes/api/stream/[fileId].ts`       | Proxies file bytes from Drive, forwarding `Range`.                                                                                                                                                                                                                                                         |
-| `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file.                                                                                                                                                                                                                                                     |
-| `routes/api/search.ts`                | Name search over `drive_items`, minus the contents of folders the visitor has not unlocked.                                                                                                                                                                                                                |
-| `routes/api/unlock.ts`                | Verifies a folder password and sets the unlock cookie.                                                                                                                                                                                                                                                     |
-| `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                                                                                                                                                                 |
-| `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule.                                                                                                                                                                                                                                                           |
-| `queues/crawl.ts`                     | Full crawl of a drive, one folder per message.                                                                                                                                                                                                                                                             |
-| `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in KV through `scripts/store-password.ts`.                                                                                                                                                                                                                 |
+| Path                                  | Responsibility                                                                                                                                              |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                             |
+| `src/config.ts`                       | Parses `DRIVES` into `DriveConfig`. A drive's index is its position.                                                                                        |
+| `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the root ID, changes, file bytes and Workspace exports. [KV keys](#kv-keys) sit here.            |
+| `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                          |
+| `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                       |
+| `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order. |
+| `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                         |
+| `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, with every segment named by ID.                                                               |
+| `src/services/search.ts`              | Name search over `drive_items`, minus the contents of folders the visitor has not unlocked.                                                                 |
+| `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB.                                                                                           |
+| `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
+| `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
+| `src/services/folder-access.ts`       | The `passwd:` key, the password check, the unlock cookie, and the lock checks shared by the page loader, `/api/unlock` and search.                          |
+| `src/services/drive-sync.ts`          | Writes `drive_items`, `drive_removals`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, folder crawl.                                      |
+| `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
+| `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader resolves the path in D1, checks passwords, and returns a directory or file view.              |
+| `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
+| `routes/api/stream/[fileId].ts`       | Proxies file bytes from Drive, forwarding `Range`.                                                                                                          |
+| `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file.                                                                                                      |
+| `routes/api/search.ts`                | Renders the results of `searchIndex` as HTML.                                                                                                               |
+| `routes/api/unlock.ts`                | Verifies a folder password and sets the unlock cookie.                                                                                                      |
+| `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
+| `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule.                                                                                                            |
+| `queues/crawl.ts`                     | Full crawl of a drive, one folder per message.                                                                                                              |
+| `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in KV through `scripts/store-password.ts`.                                                                  |
 
 ## Viewing a path
 
-`pages/[...path].server.ts` splits the URL into a drive index and folder names.
-It answers 503 while the drive's crawl is unfinished (`crawledRoot`). Then it
-walks the names to Drive folder IDs with `resolvePath`, which reads
-`drive_items`. It looks up `passwd:<drive>:<folder>` in KV for every folder on
-the walk. If one has a hash and the `drive_unlock` cookie does not cover it, it
-returns the password form. Otherwise it lists a folder with `listFolder`, or
-takes a file's metadata from its index row and signs a stream token. A URL that
-ends in `/` is a folder. A page never reads or writes a folder listing in KV and
-never asks Google for one.
+`pages/[...path].server.ts` splits the URL into a drive index and folder names
+and calls `readPath`. One D1 batch reads the drive's crawl state, walks the
+names to Drive IDs with a recursive query, and, for a URL that ends in `/`,
+lists the folder. The page answers 503 while the drive's crawl is unfinished,
+whatever the depth of the path. It looks up `passwd:<drive>:<folder>` in KV for
+every folder on the walk. If one has a hash and the `drive_unlock` cookie does
+not cover it, it returns the password form. Otherwise it returns the listing, or
+takes a file's metadata from its index row and signs a stream token. A page
+never reads or writes a folder listing in KV and never asks Google for one.
+
+A code or Markdown file of up to 1 MB also gets a preview: `renderPreview`
+fetches its bytes from Drive and renders them. Shiki loads each language's
+grammar on first use and runs on its JavaScript regex engine, so the Worker
+ships no Oniguruma WASM. A larger file is offered only as a download.
 
 The loader's props reach the browser as JSON, so they carry only each drive's
 `idx`, `name` and `kind`, never its credentials.
@@ -67,18 +76,20 @@ A URL is a drive index and one URL name per folder on the way down.
 [Browsing](browsing.md#duplicate-names) states the rule. The code applies it in
 one place, `src/url-names.ts`, and every listing and lookup goes through it:
 
-- `listFolder` reads a whole folder from `drive_items`, because whether a name
-  is shared depends on every other file of the folder. The home page and folder
+- A listing from `readPath` holds the whole folder, because whether a name is
+  shared depends on every other file of the folder. The home page and folder
   pages list through it. It orders folders first, then names without regard to
   case, then the newest file.
-- `resolvePath` is the lookup for the same rule. It reads the siblings of each
-  name, so a URL and the listing that produced it agree.
-- Search derives each result's link with `itemUrls`. It reads the chain of
-  parents from `drive_items` up to the drive's root, read with `getRootId`. The
-  index may lack a twin that Drive holds, so search cannot apply the sharing
-  rule. It writes every segment in the suffixed form, which `resolvePath`
-  resolves by ID whatever the siblings are. A file whose chain does not reach
-  the root, because a folder on the way is not indexed, links to the drive.
+- The walk in `readPath` is the lookup for the same rule. A plain segment
+  matches a file only when no sibling shares its name, so a URL and the listing
+  that produced it agree.
+- Search derives each result's link from its chain of parents in `drive_items`,
+  up to the drive's root, read with `getRootId`. The matches and their chains
+  come from one statement. The index may lack a twin that Drive holds, so search
+  cannot apply the sharing rule. It writes every segment in the suffixed form,
+  which the walk resolves by ID whatever the siblings are. A file whose chain
+  does not reach the root, because a folder on the way is not indexed, links to
+  the drive.
 
 ### What the index stores
 
@@ -222,13 +233,30 @@ stale.
 
 ## Boundaries
 
-- Token refresh, the crawl's folder listing and the change feed live in
-  `src/integrations/google-drive.ts`. The stream and export routes and the page
-  loader's text preview fetch file content from Drive themselves, with a token
-  from `getAccessToken`.
+- Every request to Google goes through `src/integrations/google-drive.ts`.
+  Routes and loaders call it; they build no Google URL.
+- Routes and page loaders parse the request and shape the response. The reads,
+  writes and checks they need live in `src/services/`.
 - Only `src/services/drive-sync.ts` writes `drive_items`. It inserts and updates
-  only each file's own fields. `src/services/listing.ts` and
-  `routes/api/search.ts` only read it.
+  only each file's own fields. `src/services/listing.ts`,
+  `src/services/item-urls.ts` and `src/services/search.ts` only read it.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
+  Reading a folder's password hash from KV lives in
+  `src/services/folder-access.ts`.
 - D1 batches stay under D1's 100 bound parameters per statement:
   `src/services/drive-sync.ts` splits multi-row inserts by column count.
+
+## Queries
+
+Queries are written with Kysely and run on D1 by `src/db.ts`. Kysely only
+compiles them: its driver is a dummy, and `all` and `batch` hand the SQL and
+parameters to D1. `batch` sends several statements in one round trip, which D1
+runs as one transaction. The table types come from the drizzle schema in
+`db/schema.ts`, which Void needs to generate migrations, so the schema stays the
+one source of truth for columns. The camel-case plugin maps `driveIdx` to
+`drive_idx`.
+
+A module imports another folder's module through the aliases in `package.json`
+`imports`, `#src/*` and `#db/*`, and a sibling with `./`. They live there and
+not in `tsconfig.json` `paths`, because Void writes its own `paths` and a
+project's `paths` would replace them.

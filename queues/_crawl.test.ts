@@ -1,10 +1,9 @@
-import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { driveItems, syncState } from "../db/schema";
-import { runIncrementalSync } from "../src/services/drive-sync";
-import { itemUrls } from "../src/services/item-urls";
-import { bindings } from "../src/test-support/platform";
+import { all, db } from "#src/db";
+import { runIncrementalSync } from "#src/services/drive-sync";
+import { itemUrls } from "#src/services/item-urls";
+import { bindings } from "#src/test-support/platform";
 import crawl from "./crawl";
 
 const sendCrawl = vi.hoisted(() => vi.fn());
@@ -76,8 +75,8 @@ beforeEach(async () => {
   stubGoogle();
   changes = [];
   sendCrawl.mockReset();
-  await drizzle(env.DB).delete(driveItems);
-  await drizzle(env.DB).delete(syncState);
+  await all(env.DB, db.deleteFrom("driveItems"));
+  await all(env.DB, db.deleteFrom("syncState"));
 });
 
 afterEach(async () => {
@@ -112,8 +111,8 @@ describe.each(cases)("crawl of $name", ({ config, root }) => {
     ];
     await runIncrementalSync(0, env);
 
-    const rows = await drizzle(env.DB).select().from(driveItems);
-    const urls = await itemUrls(drizzle(env.DB), rows, env as never);
+    const rows = await all(env.DB, db.selectFrom("driveItems").selectAll());
+    const urls = await itemUrls(rows, env as never);
 
     expect(Object.fromEntries(urls)).toEqual({
       docs: "/0/docs%20(dupID%3A%20docs)/",

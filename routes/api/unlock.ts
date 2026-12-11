@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
-import { isDriveIdx } from "../../src/config";
-import { verifyPassword, signUnlockCookie, type UnlockEntry } from "../../src/services/crypto";
-import { getUnlockedFolders, passwordKey } from "../../src/services/folder-access";
+import { isDriveIdx } from "#src/config";
+import { signUnlockCookie, type UnlockEntry } from "#src/services/crypto";
+import { checkPassword, getUnlockedFolders } from "#src/services/folder-access";
 
 export const POST = defineHandler(async (c) => {
   const body = (await c.req.json().catch(() => null)) as {
@@ -22,13 +22,11 @@ export const POST = defineHandler(async (c) => {
 
   const { driveIdx, folderId, password } = body;
 
-  const hash = await c.env.KV.get(passwordKey(driveIdx, folderId));
-  if (!hash) {
+  const check = await checkPassword(driveIdx, folderId, password, c.env);
+  if (check === "no-password") {
     return c.json({ error: "no password set for this folder" }, 404);
   }
-
-  const valid = await verifyPassword(password, hash);
-  if (!valid) {
+  if (check === "incorrect") {
     return c.json({ error: "incorrect password" }, 401);
   }
 
