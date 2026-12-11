@@ -102,6 +102,7 @@ export class FakeDrive {
       id: entry.id,
       name: entry.name,
       mimeType: entry.shortcutTo ? "application/vnd.google-apps.shortcut" : entry.mimeType,
+      parents: [entry.parent],
       size: entry.size,
       modifiedTime: entry.modifiedTime,
       shortcutDetails: entry.shortcutTo && {
@@ -113,11 +114,15 @@ export class FakeDrive {
 
   private list(params: URLSearchParams): Response {
     const query = params.get("q") ?? "";
-    const parent = /^'([^']+)' in parents/.exec(query)?.[1];
+    const parents = new Set(
+      [...query.matchAll(/'([^']+)' in parents/g)].map(([, id]) =>
+        id === "root" ? this.rootId : id,
+      ),
+    );
     const named = /name = '((?:[^'\\]|\\.)*)'/.exec(query)?.[1]?.replace(/\\(.)/g, "$1");
 
     const matches = [...this.files.values()]
-      .filter((entry) => entry.parent === (parent === "root" ? this.rootId : parent))
+      .filter((entry) => parents.has(entry.parent))
       .filter((entry) => named === undefined || entry.name === named)
       .filter((entry) => !query.includes("name != '.password'") || entry.name !== ".password")
       .sort(
@@ -149,7 +154,7 @@ export class FakeDrive {
           ? {
               fileId: id,
               removed: false,
-              file: { ...this.describe(entry), parents: [entry.parent] },
+              file: this.describe(entry),
             }
           : { fileId: id, removed: true };
       }),

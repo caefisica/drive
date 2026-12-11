@@ -90,17 +90,19 @@ async function loadAccessToken(
   return token;
 }
 
-// Reads every file of a folder from Drive, every page. A shortcut comes back as itself, with its
+// Reads every child of the folders from Drive in one query, every page. A file names all its
+// parents, which may include folders outside the set. A shortcut comes back as itself, with its
 // `shortcutDetails`. Only the crawl calls this. Pages read the index.
-export async function listDriveFolder(
+export async function listChildren(
   driveIdx: number,
-  folderId: string,
+  folderIds: string[],
   env: CloudEnv["Bindings"],
-): Promise<DriveFile[]> {
+): Promise<(DriveFile & { parents: string[] })[]> {
   const drive = getDrive(driveIdx, env);
   const token = await getAccessToken(driveIdx, env);
-  const query = `'${folderId}' in parents and name != '${PASSWORD_FILE}' and trashed = false`;
-  const files: DriveFile[] = [];
+  const parents = folderIds.map((id) => `'${id}' in parents`).join(" or ");
+  const query = `(${parents}) and name != '${PASSWORD_FILE}' and trashed = false`;
+  const files: (DriveFile & { parents: string[] })[] = [];
   let pageToken: string | undefined;
 
   do {
@@ -108,7 +110,7 @@ export async function listDriveFolder(
     url.searchParams.set("q", query);
     url.searchParams.set(
       "fields",
-      "nextPageToken,files(id,name,mimeType,size,modifiedTime,shortcutDetails)",
+      "nextPageToken,files(id,name,mimeType,size,modifiedTime,shortcutDetails,parents)",
     );
     url.searchParams.set("pageSize", "1000");
     url.searchParams.set("supportsAllDrives", "true");
@@ -122,7 +124,10 @@ export async function listDriveFolder(
     const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) throw new Error(`Drive list failed: ${res.status}`);
 
-    const page = (await res.json()) as { files: DriveFile[]; nextPageToken?: string };
+    const page = (await res.json()) as {
+      files: (DriveFile & { parents: string[] })[];
+      nextPageToken?: string;
+    };
     files.push(...page.files);
     pageToken = page.nextPageToken;
   } while (pageToken);
@@ -179,7 +184,7 @@ export async function fetchChanges(
     "fields",
     "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,mimeType,size,modifiedTime,shortcutDetails,parents,trashed))",
   );
-  url.searchParams.set("pageSize", "100");
+  url.searchParams.set("pageSize", "1000");
   url.searchParams.set("supportsAllDrives", "true");
   url.searchParams.set("includeItemsFromAllDrives", "true");
   if (drive?.kind === "shared_drive") url.searchParams.set("driveId", drive.rootId);

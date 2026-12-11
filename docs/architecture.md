@@ -35,7 +35,7 @@ queue ── queues/crawl.ts ──────┘          │
 | `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
 | `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
 | `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
-| `src/services/drive-sync.ts`          | Writes `drive_items`, `drive_removals`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, folder crawl.                                      |
+| `src/services/drive-sync.ts`          | Writes `drive_items`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, the crawl's start and steps.                                         |
 | `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
 | `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader passes the URL and cookie to `loadPage` and sets the status from its result.                  |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
@@ -46,7 +46,7 @@ queue ── queues/crawl.ts ──────┘          │
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
 | `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
 | `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule.                                                                                                            |
-| `queues/crawl.ts`                     | Full crawl of a drive, one folder per message.                                                                                                              |
+| `queues/crawl.ts`                     | Full crawl of a drive: a start, then steps of up to 20 folders, each queuing the next.                                                                      |
 | `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                  |
 
 ## Viewing a path
@@ -56,12 +56,11 @@ queue ── queues/crawl.ts ──────┘          │
 calls `readPath`. One D1 batch reads the drive's crawl state, walks the names to
 Drive IDs with a recursive query, finds which folders on the walk hold a row in
 `folder_passwords`, and, for a URL that ends in `/`, lists the folder. The page
-answers 503 while the drive's crawl is unfinished, whatever the depth of the
-path. If a folder on the walk holds a password and the `drive_unlock` cookie
-does not cover it, the page shows the password form. Otherwise it shows the
-listing, or takes a file's metadata from its index row and signs a stream token.
-A page makes one D1 round trip, writes nothing, and never asks Google for a
-listing.
+answers 503 until the drive's first crawl ends, whatever the depth of the path.
+If a folder on the walk holds a password and the `drive_unlock` cookie does not
+cover it, the page shows the password form. Otherwise it shows the listing, or
+takes a file's metadata from its index row and signs a stream token. A page
+makes one D1 round trip, writes nothing, and never asks Google for a listing.
 
 Pages and search read D1 through `reader`, a session that lets D1 answer from
 the nearest read replica. Such a read may trail the primary by a moment. The
@@ -124,34 +123,33 @@ reaches it through its own parents.
 ### Concurrency rule
 
 Three writers touch `drive_items`: the cron, the webhook and the crawl queue.
-The cron and the webhook both run the change feed. Each inserts or updates a row
-as a function of one file, takes nothing from any other row, and computes no
-URL. Only the feed and the crawl delete rows, as set out below. Whichever order
-they interleave in, no two files get the same URL name and no file gets another
-file's URL.
+The cron and the webhook both run the change feed. Each writer inserts or
+updates a row as a function of one file, takes nothing from any other row, and
+computes no URL. Whichever order they interleave in, no two files get the same
+URL name and no file gets another file's URL.
 
-The change feed always replaces the row it writes. Drive has no version that a
-move bumps, and a move leaves the modified time as it was, so the order of
-writes is kept locally. Each batch of the feed takes the next number of its
-drive's `sync_state.feed_seq` and stamps the rows it writes with it
-(`drive_items.feed_seq`). A crawl reads `feed_seq` before it lists the folder,
-and its upsert replaces a row only if the row's stamp is null or no greater than
-that number. A listing read before a change therefore cannot undo it, however
-late the crawl writes it, and a move wins without comparing times. A listing
-that a row refused is not lost: any change newer than it is still ahead in the
-feed, which is read from a token taken before the crawl.
+The feed and the crawl never write at the same time. `sync_state.status` holds
+which one runs, and the feed does not start while it is `crawling`. A crawl
+takes the change token before it lists any folder and replays the feed from it
+when it ends. A change made while the crawl ran is therefore applied after every
+listing, however late a step wrote its folder, and a move or a removal wins
+without comparing times.
 
-A crawl of a folder deletes two sets of rows of its drive:
+Each write checks, in the statement itself, that the drive's state is still the
+one its writer read: the same `page_token` while `syncing`, or the same `epoch`
+while `crawling`. A D1 batch runs every statement even when an earlier one
+matched no row, so a check in one statement would not stop the rest. A feed page
+that a new crawl overtook, or a step of a crawl that a new one replaced, writes
+nothing.
 
-- Rows whose parent is the crawled folder and whose ID the listing lacks, unless
-  the feed stamped the row after the counter was read.
-- Rows, in any folder, that `drive_removals` holds with a batch number above the
-  counter it read. The feed records each file it removes there for one hour, so
-  a stale listing cannot write a deleted file back. A later change to the file
-  clears its record.
+Each crawl raises `sync_state.epoch`, and every row it or the feed writes during
+it carries that number in `drive_items.epoch`. When the crawl ends it deletes
+the drive's rows with a lower number: files that no folder listing returned
+because they were deleted, trashed or moved out of the tree.
 
-The feed also deletes a row whose file is now named `.password`, and writes no
-row for such a file, because listings and search hide it.
+The feed deletes the row of a removed or trashed file. It also deletes a row
+whose file is now named `.password`, and writes no row for such a file, because
+listings and search hide it.
 
 A folder page shows a change once the feed has applied it: at the next cron tick
 (every 15 minutes), or at once when a webhook arrives.
@@ -164,25 +162,25 @@ apply Google's change feed from a stored page token.
 
 `syncDrive` (`src/services/drive-sync.ts`) is the entry point for both. The cron
 (`crons/sync.ts`) and the webhook (`routes/api/webhook/[driveIdx].ts`) call it.
-It runs an incremental sync when the drive has a page token. Otherwise it queues
-the crawl `init` message that starts the initial crawl. [Sync](sync.md) covers
-the behavior of each path.
+It runs an incremental sync when the drive has a page token and no crawl runs.
+Otherwise it queues the crawl's `start` message, or the next `step` of a crawl
+that went silent. [Sync](sync.md) covers the behavior of each path.
 
 ## sync_state
 
-| Column               | Meaning                                                            |
-| -------------------- | ------------------------------------------------------------------ |
-| `page_token`         | Cursor into the change feed. Null until an init has run.           |
-| `last_synced_at`     | When the page token was last stored.                               |
-| `crawl_requested_at` | When `init` was queued. Cleared when the init stores a page token. |
-| `feed_seq`           | Counts the change-feed batches written. See the concurrency rule.  |
-| `crawled_at`         | When the crawl read its last folder. Null until it has.            |
-| `root_id`            | The real ID of the drive's root, stored by the crawl `init`.       |
-| `status`             | One of the values below.                                           |
+| Column             | Meaning                                                                  |
+| ------------------ | ------------------------------------------------------------------------ |
+| `page_token`       | Cursor into the change feed. Null until a crawl has started.             |
+| `last_synced_at`   | When an incremental sync last finished.                                  |
+| `crawled_at`       | When a crawl last ended. Null until the first one has.                   |
+| `epoch`            | The number of the drive's latest crawl. See the concurrency rule.        |
+| `crawl_touched_at` | When a crawl was last claimed, started or advanced. Null when none runs. |
+| `root_id`          | The real ID of the drive's root, stored by the crawl's `start`.          |
+| `status`           | One of the values below.                                                 |
 
 `root_id` exists because Google reports a My Drive's real root ID, not the
 `root` alias, as the parent of its top-level files, and `drive_items` rows match
-on the real ID. The crawl `init` asks Google for it once with `resolveFolderId`
+on the real ID. The crawl's `start` asks Google for it with `resolveFolderId`
 and stores it with the crawl's first state. Pages and search read it with the
 rest of the drive's state and never ask Google. A drive whose row lacks it
 answers as not crawled. A shared drive's `rootId` is its real ID already. If the
@@ -191,39 +189,34 @@ re-crawl the drive: the stored root and every indexed row belong to the old
 account.
 
 `crawled_at` decides what a page does. While it is null, home and folder pages
-answer 503 with a message, because the index is partial. The crawl keeps one
-`crawl_pending` row per folder of the drive that is queued or being read. The
-`init` message inserts the root. A `folder` message removes its own row and
-inserts a row for each subfolder in one batch, then sets `crawled_at` in that
-batch if no row is left. Starting a crawl again clears `crawled_at`, so a drive
-re-crawled after a failure answers 503 until the new crawl ends.
+answer 503 with a message, because the index is partial. A later crawl leaves it
+set, so pages keep serving the previous crawl's rows until it ends. The crawl
+keeps one `crawl_pending` row per folder still to list. The `start` inserts the
+root. A `step` removes the folders it listed and inserts their subfolders in one
+batch.
 
 ### Statuses
 
-| Status     | Written by                                                                                           | Meaning                                                          |
-| ---------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `idle`     | `runIncrementalSync` when it finishes. Column default. Reset by `syncDrive` if the queue send fails. | No work in progress.                                             |
-| `crawling` | `syncDrive` when it queues `init`. `initializeSyncState` when the init runs.                         | An init is queued or running, or the folder crawl it started is. |
-| `syncing`  | `runIncrementalSync` when it starts.                                                                 | An incremental sync is applying changes.                         |
-| `error`    | `runIncrementalSync` when it throws.                                                                 | The last incremental sync failed. The next tick retries.         |
+| Status     | Written by                                                       | Meaning                                                  |
+| ---------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `idle`     | Column default. `runIncrementalSync` when it finishes.           | No work in progress.                                     |
+| `crawling` | `syncDrive` when it claims a crawl. Kept until the crawl ends.   | A crawl is queued or running.                            |
+| `syncing`  | `runIncrementalSync` when it starts, also at the end of a crawl. | An incremental sync is applying changes.                 |
+| `error`    | `runIncrementalSync` when it throws.                             | The last incremental sync failed. The next tick retries. |
 
-Nothing sets a status when the folder crawl finishes. `crawling` after the init
-means only that the init ran, and the next incremental sync overwrites it.
-`crawled_at` is what says the crawl is done.
+### When a crawl message is queued
 
-### When `init` may be queued
+`syncDrive` claims a crawl in one SQL statement, so overlapping ticks and
+webhooks queue one message. It claims when the drive is in `DRIVES` and either:
 
-`syncDrive` queues `init` only when all of these hold:
+1. The drive has no `page_token` and no crawl runs. It queues `start`.
+2. A crawl runs and `crawl_touched_at` is missing or at least 15 minutes old,
+   because a message failed 3 times or was lost. It queues `start` if the crawl
+   has no token yet, or else a `step` of the current `epoch`, which resumes from
+   the folders still pending.
 
-1. The drive is in `DRIVES`.
-2. The drive has no `page_token`, so there is nothing to sync incrementally.
-3. No fresh init is in flight: the row is absent, or its status is not
-   `crawling`, or `crawl_requested_at` is missing or at least one hour old.
-
-The check and the write that records the claim are one SQL statement, so
-overlapping ticks and webhooks queue one `init`. An init that has not stored a
-page token within the hour, because it failed or its message was lost, is queued
-again. If the queue send itself fails, the claim is released and the next tick
+Every start and step touches `crawl_touched_at`, so a crawl that moves is never
+claimed twice. If the queue send fails, the claim is released and the next tick
 retries.
 
 ## Search
@@ -285,8 +278,9 @@ page still shows the preview it rendered.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
   Reading a folder's password hash lives in `src/services/folder-access.ts`.
   Only `scripts/store-password.ts` writes `folder_passwords`.
-- D1 batches stay under D1's 100 bound parameters per statement:
-  `src/services/drive-sync.ts` splits multi-row inserts by column count.
+- D1 binds at most 100 parameters to a statement. `src/services/drive-sync.ts`
+  passes the rows of an insert as one JSON parameter, read with `json_each`, up
+  to 200 rows a statement.
 
 ## Queries
 

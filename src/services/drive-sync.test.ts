@@ -3,16 +3,22 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { all, db } from "#src/db";
 import type * as GoogleDrive from "#src/integrations/google-drive";
 import type { DriveChange, DriveChangesResult, DriveFile } from "#src/integrations/google-drive";
-import { fetchChanges, getStartPageToken, listDriveFolder } from "#src/integrations/google-drive";
+import {
+  fetchChanges,
+  getStartPageToken,
+  listChildren,
+  resolveFolderId,
+} from "#src/integrations/google-drive";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows, rowsOf } from "#src/test-support/tables";
-import { crawlFolder, initializeSyncState, runIncrementalSync, syncDrive } from "./drive-sync";
+import { crawlStep, runIncrementalSync, startCrawl, syncDrive } from "./drive-sync";
 
 vi.mock("#src/integrations/google-drive", async (importOriginal) => ({
   ...(await importOriginal<typeof GoogleDrive>()),
   fetchChanges: vi.fn(),
   getStartPageToken: vi.fn(),
-  listDriveFolder: vi.fn(),
+  listChildren: vi.fn(),
+  resolveFolderId: vi.fn(),
 }));
 
 const sendCrawl = vi.hoisted(() => vi.fn());
@@ -25,30 +31,15 @@ type Env = Parameters<typeof runIncrementalSync>[1];
 
 let env: Env;
 
-function upsert(id: string, name: string): DriveChange {
+const FOLDER = "application/vnd.google-apps.folder";
+const MINUTE = 60 * 1000;
+
+function change(id: string, name: string, parent = "root"): DriveChange {
   return {
     fileId: id,
     removed: false,
-    file: {
-      id,
-      name,
-      mimeType: "text/plain",
-      parents: ["root"],
-      modifiedTime: "2026-01-01T00:00:00Z",
-    },
+    file: { id, name, mimeType: "text/plain", parents: [parent] },
   };
-}
-
-const drive = { name: "d", rootId: "root", clientId: "c", clientSecret: "s", refreshToken: "r" };
-
-function withDrives(count: number): Env {
-  return { ...env, DRIVES: JSON.stringify(Array.from({ length: count }, () => drive)) };
-}
-
-const FOLDER = "application/vnd.google-apps.folder";
-
-function change(id: string, name: string, parent: string, mimeType = "text/plain"): DriveChange {
-  return { fileId: id, removed: false, file: { id, name, mimeType, parents: [parent] } };
 }
 
 function listed(id: string, name: string, mimeType = "text/plain"): DriveFile {
@@ -62,15 +53,52 @@ function page(changes: DriveChange[], next: Partial<DriveChangesResult>): DriveC
 const stateOf = async () =>
   (await all(env.DB, db.selectFrom("syncState").selectAll().where("driveIdx", "=", 0)))[0];
 
+const idsOf = async () =>
+  (await rowsOf(env.DB, "driveItems")).map((row) => row.id).sort((a, b) => a.localeCompare(b));
+
+// Drive as the crawl sees it: the children of each folder ID.
+let tree: Record<string, DriveFile[]>;
+
+function serveTree() {
+  vi.mocked(listChildren).mockImplementation(async (_, folderIds) =>
+    folderIds.flatMap((id) => (tree[id] ?? []).map((file) => ({ ...file, parents: [id] }))),
+  );
+}
+
+// Asks for a crawl, then runs its messages in order, as the queue does.
+async function crawl() {
+  await all(env.DB, db.updateTable("syncState").set({ pageToken: null }));
+  await syncDrive(0, env);
+
+  let step = await startCrawl(0, env);
+  while (step) {
+    step = await crawlStep(step, env);
+  }
+}
+
 beforeAll(() => {
-  env = bindings() as unknown as Env;
+  env = {
+    ...bindings(),
+    DRIVES: JSON.stringify([
+      { name: "d", rootId: "root", clientId: "c", clientSecret: "s", refreshToken: "r" },
+    ]),
+  } as unknown as Env;
 });
 
 beforeEach(async () => {
-  await clearTables(env.DB, "driveItems", "driveRemovals", "syncState", "crawlPending");
+  await clearTables(env.DB, "driveItems", "syncState", "crawlPending");
   await insertRows(env.DB, "syncState", { driveIdx: 0, pageToken: "start", status: "idle" });
+  tree = {};
+  serveTree();
+  sendCrawl.mockReset();
   vi.mocked(fetchChanges).mockReset();
-  vi.mocked(listDriveFolder).mockReset();
+  vi.mocked(fetchChanges).mockResolvedValue(page([], { newStartPageToken: "next" }));
+  vi.mocked(getStartPageToken).mockResolvedValue("t0");
+  vi.mocked(resolveFolderId).mockImplementation(async (_, id) => id);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("runIncrementalSync", () => {
@@ -84,16 +112,15 @@ describe("runIncrementalSync", () => {
 
     vi.mocked(fetchChanges)
       .mockResolvedValueOnce(
-        page([upsert("a", "a.txt"), upsert("b", "b.txt"), { fileId: "gone", removed: true }], {
+        page([change("a", "a.txt"), change("b", "b.txt"), { fileId: "gone", removed: true }], {
           nextPageToken: "p2",
         }),
       )
-      .mockResolvedValueOnce(page([upsert("c", "c.txt")], { newStartPageToken: "next" }));
+      .mockResolvedValueOnce(page([change("c", "c.txt")], { newStartPageToken: "next" }));
 
     await runIncrementalSync(0, env);
 
-    const ids = (await rowsOf(env.DB, "driveItems")).map((row) => row.id).sort();
-    expect(ids).toEqual(["a", "b", "c"]);
+    expect(await idsOf()).toEqual(["a", "b", "c"]);
     expect(await stateOf()).toMatchObject({ pageToken: "next", status: "idle" });
   });
 
@@ -104,7 +131,7 @@ describe("runIncrementalSync", () => {
       }),
     );
 
-    await runIncrementalSync(0, withDrives(1));
+    await runIncrementalSync(0, env);
 
     expect(await rowsOf(env.DB, "driveItems")).toEqual([
       expect.objectContaining({ id: "f", name: "a.txt", parentId: "unindexed-folder" }),
@@ -132,7 +159,7 @@ describe("runIncrementalSync", () => {
       ),
     );
 
-    await runIncrementalSync(0, withDrives(1));
+    await runIncrementalSync(0, env);
 
     expect(await rowsOf(env.DB, "driveItems")).toMatchObject([
       { id: "link", parentId: "root", mimeType: FOLDER, shortcutTargetId: "target" },
@@ -151,7 +178,7 @@ describe("runIncrementalSync", () => {
       page([change("f", "new.txt", "b")], { newStartPageToken: "next" }),
     );
 
-    await runIncrementalSync(0, withDrives(1));
+    await runIncrementalSync(0, env);
 
     expect(await rowsOf(env.DB, "driveItems")).toEqual([
       expect.objectContaining({ id: "f", name: "new.txt", parentId: "b" }),
@@ -167,51 +194,30 @@ describe("runIncrementalSync", () => {
       mimeType: "text/plain",
     });
     vi.mocked(fetchChanges).mockResolvedValueOnce(
-      page([change("f", ".password", "root"), change("g", ".password", "root")], {
-        newStartPageToken: "next",
-      }),
+      page([change("f", ".password"), change("g", ".password")], { newStartPageToken: "next" }),
     );
 
-    await runIncrementalSync(0, withDrives(1));
+    await runIncrementalSync(0, env);
 
     expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
   });
 
-  it("holds two files of one name in one folder, each under its own ID", async () => {
+  it("stores more changes than one insert carries", async () => {
     vi.mocked(fetchChanges).mockResolvedValueOnce(
-      page([change("a", "dup.txt", "root"), change("b", "dup.txt", "root")], {
-        newStartPageToken: "next",
-      }),
+      page(
+        Array.from({ length: 450 }, (_, i) => change(`f${i}`, `f${i}.txt`)),
+        { newStartPageToken: "next" },
+      ),
     );
 
-    await runIncrementalSync(0, withDrives(1));
+    await runIncrementalSync(0, env);
 
-    const rows = await rowsOf(env.DB, "driveItems");
-    expect(rows.map((row) => `${row.id}:${row.name}`).sort((a, b) => a.localeCompare(b))).toEqual([
-      "a:dup.txt",
-      "b:dup.txt",
-    ]);
-  });
-
-  it("forgets removals older than an hour and keeps newer ones", async () => {
-    const hour = 60 * 60 * 1000;
-    await insertRows(env.DB, "driveRemovals", [
-      { id: "stale", driveIdx: 0, feedSeq: 1, removedAt: Date.now() - hour - 1000 },
-      { id: "recent", driveIdx: 0, feedSeq: 1, removedAt: Date.now() - hour + 60_000 },
-    ]);
-    vi.mocked(fetchChanges).mockResolvedValueOnce(
-      page([{ fileId: "new", removed: true }], { newStartPageToken: "next" }),
-    );
-
-    await runIncrementalSync(0, withDrives(1));
-
-    const ids = (await rowsOf(env.DB, "driveRemovals")).map((r) => r.id).sort();
-    expect(ids).toEqual(["new", "recent"]);
+    expect(await rowsOf(env.DB, "driveItems")).toHaveLength(450);
   });
 
   it("applies nothing from a page when one of its writes fails", async () => {
     vi.mocked(fetchChanges).mockResolvedValueOnce(
-      page([upsert("ok", "ok.txt"), upsert("bad", null as unknown as string)], {
+      page([change("ok", "ok.txt"), change("bad", null as unknown as string)], {
         newStartPageToken: "next",
       }),
     );
@@ -221,26 +227,40 @@ describe("runIncrementalSync", () => {
     expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
     expect(await stateOf()).toMatchObject({ pageToken: "start", status: "error" });
   });
+
+  it("applies nothing once a crawl has replaced the token it read", async () => {
+    vi.mocked(fetchChanges).mockImplementationOnce(async () => {
+      await all(env.DB, db.updateTable("syncState").set({ pageToken: "crawl" }));
+      return page([change("late", "late.txt")], { newStartPageToken: "next" });
+    });
+
+    await runIncrementalSync(0, env);
+
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
+    expect((await stateOf()).pageToken).toBe("crawl");
+  });
+
+  it("reads no change while a crawl runs", async () => {
+    await all(env.DB, db.updateTable("syncState").set({ status: "crawling" }));
+
+    await runIncrementalSync(0, env);
+
+    expect(fetchChanges).not.toHaveBeenCalled();
+  });
 });
 
 describe("syncDrive", () => {
-  beforeEach(() => {
-    sendCrawl.mockReset();
-  });
-
-  it("queues the crawl init message for a drive that was never indexed", async () => {
+  it("queues a crawl start for a drive that was never indexed", async () => {
     await clearTables(env.DB, "syncState");
 
-    await syncDrive(0, withDrives(1));
+    await syncDrive(0, env);
 
-    expect(sendCrawl).toHaveBeenCalledExactlyOnceWith({ type: "init", driveIdx: 0 });
+    expect(sendCrawl).toHaveBeenCalledExactlyOnceWith({ type: "start", driveIdx: 0 });
     expect(fetchChanges).not.toHaveBeenCalled();
   });
 
   it("syncs changes and queues nothing for a drive that has a page token", async () => {
-    vi.mocked(fetchChanges).mockResolvedValueOnce(page([], { newStartPageToken: "next" }));
-
-    await syncDrive(0, withDrives(1));
+    await syncDrive(0, env);
 
     expect(fetchChanges).toHaveBeenCalledOnce();
     expect(sendCrawl).not.toHaveBeenCalled();
@@ -249,457 +269,240 @@ describe("syncDrive", () => {
   it("queues nothing for a drive index that is not configured", async () => {
     await clearTables(env.DB, "syncState");
 
-    await syncDrive(3, withDrives(1));
+    await syncDrive(3, env);
 
     expect(sendCrawl).not.toHaveBeenCalled();
   });
 
-  describe("while the drive has no page token", () => {
-    const HOUR = 60 * 60 * 1000;
-
-    beforeEach(async () => {
+  it("queues a crawl start for a row left in error or idle without a token", async () => {
+    for (const status of ["error", "idle"] as const) {
+      sendCrawl.mockClear();
       await clearTables(env.DB, "syncState");
-    });
+      await insertRows(env.DB, "syncState", { driveIdx: 0, status });
 
-    afterEach(() => {
-      vi.useRealTimers();
-    });
+      await syncDrive(0, env);
 
-    it("records the init as in flight when it queues it", async () => {
-      vi.useFakeTimers({ now: 1_000_000, toFake: ["Date"] });
+      expect(sendCrawl, status).toHaveBeenCalledOnce();
+    }
+  });
 
-      await syncDrive(0, withDrives(1));
+  it("queues the start once across repeated and overlapping calls", async () => {
+    await clearTables(env.DB, "syncState");
 
-      expect(await stateOf()).toMatchObject({
-        pageToken: null,
-        status: "crawling",
-        crawlRequestedAt: 1_000_000,
-      });
-    });
+    await Promise.all([syncDrive(0, env), syncDrive(0, env)]);
+    await syncDrive(0, env);
 
-    it("queues the init once across repeated ticks and webhooks", async () => {
-      await syncDrive(0, withDrives(1));
-      await syncDrive(0, withDrives(1));
-      await syncDrive(0, withDrives(1));
+    expect(sendCrawl).toHaveBeenCalledOnce();
+  });
 
-      expect(sendCrawl).toHaveBeenCalledOnce();
-    });
+  it("neither syncs nor queues while a crawl has moved in the last 15 minutes", async () => {
+    vi.useFakeTimers({ now: 100 * MINUTE, toFake: ["Date"] });
+    await all(
+      env.DB,
+      db.updateTable("syncState").set({ status: "crawling", crawlTouchedAt: 86 * MINUTE }),
+    );
 
-    it("queues the init once when ticks overlap", async () => {
-      await Promise.all([syncDrive(0, withDrives(1)), syncDrive(0, withDrives(1))]);
+    await syncDrive(0, env);
 
-      expect(sendCrawl).toHaveBeenCalledOnce();
-    });
+    expect(fetchChanges).not.toHaveBeenCalled();
+    expect(sendCrawl).not.toHaveBeenCalled();
+  });
 
-    it("skips while the in-flight init is under an hour old", async () => {
-      vi.useFakeTimers({ now: 10 * HOUR, toFake: ["Date"] });
-      await insertRows(env.DB, "syncState", {
-        driveIdx: 0,
-        status: "crawling",
-        crawlRequestedAt: 10 * HOUR - HOUR + 1,
-      });
+  it("queues the next step of a crawl that has not moved for 15 minutes", async () => {
+    vi.useFakeTimers({ now: 100 * MINUTE, toFake: ["Date"] });
+    await all(
+      env.DB,
+      db
+        .updateTable("syncState")
+        .set({ status: "crawling", epoch: 3, crawlTouchedAt: 85 * MINUTE }),
+    );
 
-      await syncDrive(0, withDrives(1));
+    await syncDrive(0, env);
 
-      expect(sendCrawl).not.toHaveBeenCalled();
-    });
+    expect(sendCrawl).toHaveBeenCalledExactlyOnceWith({ type: "step", driveIdx: 0, epoch: 3 });
+    expect((await stateOf()).crawlTouchedAt).toBe(100 * MINUTE);
+  });
 
-    it("queues the init again once the in-flight one is an hour old", async () => {
-      vi.useFakeTimers({ now: 10 * HOUR, toFake: ["Date"] });
-      await insertRows(env.DB, "syncState", {
-        driveIdx: 0,
-        status: "crawling",
-        crawlRequestedAt: 10 * HOUR - HOUR,
-      });
+  it("queues the start again when a stalled crawl never took its token", async () => {
+    vi.useFakeTimers({ now: 100 * MINUTE, toFake: ["Date"] });
+    await all(
+      env.DB,
+      db
+        .updateTable("syncState")
+        .set({ status: "crawling", pageToken: null, crawlTouchedAt: 85 * MINUTE }),
+    );
 
-      await syncDrive(0, withDrives(1));
+    await syncDrive(0, env);
 
-      expect(sendCrawl).toHaveBeenCalledExactlyOnceWith({ type: "init", driveIdx: 0 });
-      expect((await stateOf()).crawlRequestedAt).toBe(10 * HOUR);
-    });
+    expect(sendCrawl).toHaveBeenCalledExactlyOnceWith({ type: "start", driveIdx: 0 });
+  });
 
-    it("queues the init for a row left in error or idle without a token", async () => {
-      for (const status of ["error", "idle"] as const) {
-        sendCrawl.mockClear();
-        await clearTables(env.DB, "syncState");
-        await insertRows(env.DB, "syncState", { driveIdx: 0, status });
+  it("releases the claim when the queue send fails, so the next call retries", async () => {
+    await clearTables(env.DB, "syncState");
+    sendCrawl.mockRejectedValueOnce(new Error("queue down"));
 
-        await syncDrive(0, withDrives(1));
+    await expect(syncDrive(0, env)).rejects.toThrow("queue down");
+    await syncDrive(0, env);
 
-        expect(sendCrawl).toHaveBeenCalledOnce();
-      }
-    });
-
-    it("stores the page token and clears the in-flight mark once the init runs", async () => {
-      await syncDrive(0, withDrives(1));
-      vi.mocked(getStartPageToken).mockResolvedValueOnce("tok");
-
-      await initializeSyncState(0, "real-root", withDrives(1));
-
-      expect(await stateOf()).toMatchObject({
-        pageToken: "tok",
-        status: "crawling",
-        crawlRequestedAt: null,
-        crawledAt: null,
-      });
-    });
-
-    it("leaves the root as the only folder the crawl has yet to read", async () => {
-      vi.mocked(getStartPageToken).mockResolvedValue("tok");
-      await insertRows(env.DB, "crawlPending", { driveIdx: 0, folderId: "left-over" });
-
-      await initializeSyncState(0, "real-root", withDrives(1));
-
-      expect(await rowsOf(env.DB, "crawlPending")).toEqual([
-        { driveIdx: 0, folderId: "real-root" },
-      ]);
-    });
-
-    it("releases the claim when the queue send fails, so the next tick retries", async () => {
-      sendCrawl.mockRejectedValueOnce(new Error("queue down"));
-
-      await expect(syncDrive(0, withDrives(1))).rejects.toThrow("queue down");
-      await syncDrive(0, withDrives(1));
-
-      expect(sendCrawl).toHaveBeenCalledTimes(2);
-    });
+    expect(sendCrawl).toHaveBeenCalledTimes(2);
   });
 });
 
-describe("crawlFolder", () => {
-  it("stores every file of a 200-file listing", async () => {
-    const files = Array.from({ length: 200 }, (_, i) => listed(`f${i}`, `f${i}.txt`));
-    vi.mocked(listDriveFolder).mockResolvedValueOnce(files);
+describe("crawl", () => {
+  it("lists up to 20 folders a step and marks the drive crawled once none is left", async () => {
+    tree.root = Array.from({ length: 25 }, (_, i) => listed(`d${i}`, `d${i}`, FOLDER));
+    for (let i = 0; i < 25; i++) tree[`d${i}`] = [listed(`f${i}`, `f${i}.txt`)];
 
-    const result = await crawlFolder(0, "root", env);
+    await crawl();
 
-    expect(result.fileCount).toBe(200);
-    expect(await rowsOf(env.DB, "driveItems")).toHaveLength(200);
+    expect(vi.mocked(listChildren).mock.calls.map(([, ids]) => ids.length)).toEqual([1, 20, 5]);
+    expect(await rowsOf(env.DB, "driveItems")).toHaveLength(50);
+    expect(await rowsOf(env.DB, "crawlPending")).toEqual([]);
+    expect(await stateOf()).toMatchObject({
+      status: "idle",
+      pageToken: "next",
+      epoch: 1,
+      crawlTouchedAt: null,
+    });
+    expect((await stateOf()).crawledAt).not.toBeNull();
   });
 
-  it("returns the folders to crawl next and counts the files", async () => {
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([
-      listed("sub", "sub", FOLDER),
-      listed("f", "a.txt"),
+  it("files each child under the folder it was listed in", async () => {
+    tree.root = [listed("a", "a", FOLDER), listed("b", "b", FOLDER)];
+    tree.a = [listed("x", "x.txt")];
+    tree.b = [listed("y", "y.txt")];
+
+    await crawl();
+
+    const parents = (await rowsOf(env.DB, "driveItems")).map((row) => [row.id, row.parentId]);
+    expect(parents.sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+      ["a", "root"],
+      ["b", "root"],
+      ["x", "a"],
+      ["y", "b"],
     ]);
-
-    expect(await crawlFolder(0, "root", env)).toEqual({ fileCount: 1, folderIds: ["sub"] });
   });
 
-  it("stores a shortcut under its own ID, with the mime type of its target", async () => {
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([
+  it("stores more files than one insert carries", async () => {
+    tree.root = Array.from({ length: 450 }, (_, i) => listed(`f${i}`, `f${i}.txt`));
+
+    await crawl();
+
+    expect(await rowsOf(env.DB, "driveItems")).toHaveLength(450);
+  });
+
+  it("stores a shortcut under its own ID, with the mime type of its target, and does not follow it", async () => {
+    tree.root = [
       {
         id: "link",
         name: "Shared",
         mimeType: "application/vnd.google-apps.shortcut",
         shortcutDetails: { targetId: "target", targetMimeType: FOLDER },
       },
-    ]);
+    ];
 
-    const result = await crawlFolder(0, "dir", env);
+    await crawl();
 
     expect(await rowsOf(env.DB, "driveItems")).toMatchObject([
-      { id: "link", parentId: "dir", mimeType: FOLDER, shortcutTargetId: "target" },
+      { id: "link", parentId: "root", mimeType: FOLDER, shortcutTargetId: "target" },
     ]);
-    // The target is read where it lives. Following the shortcut could loop through a parent.
-    expect(result.folderIds).toEqual([]);
+    expect(listChildren).toHaveBeenCalledOnce();
   });
 
-  it("does not finish the crawl while a subfolder is unread", async () => {
-    await initializeSyncState(0, "root", withDrives(1));
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([
-      listed("a", "a", FOLDER),
-      listed("b", "b", FOLDER),
-    ]);
-    await crawlFolder(0, "root", env);
-    expect((await stateOf()).crawledAt).toBeNull();
+  it("serves the last crawl's rows until a new crawl ends, then drops what it did not list", async () => {
+    tree.root = [listed("kept", "kept.txt"), listed("gone", "gone.txt")];
+    await crawl();
+    const crawledAt = (await stateOf()).crawledAt;
 
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
-    await crawlFolder(0, "a", env);
-    expect((await stateOf()).crawledAt).toBeNull();
-
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([listed("c", "c", FOLDER)]);
-    await crawlFolder(0, "b", env);
-    expect((await stateOf()).crawledAt).toBeNull();
-
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
-    await crawlFolder(0, "c", env);
-    expect((await stateOf()).crawledAt).not.toBeNull();
-    expect(await rowsOf(env.DB, "crawlPending")).toEqual([]);
-  });
-
-  it("keeps the time the crawl finished when a folder is read again", async () => {
-    vi.mocked(listDriveFolder).mockResolvedValue([]);
-    await all(env.DB, db.updateTable("syncState").set({ crawledAt: 5 }));
-
-    await crawlFolder(0, "root", env);
-
-    expect((await stateOf()).crawledAt).toBe(5);
-  });
-
-  it("queues more subfolders than one statement can bind", async () => {
-    await initializeSyncState(0, "root", withDrives(1));
-    vi.mocked(listDriveFolder).mockResolvedValueOnce(
-      Array.from({ length: 120 }, (_, i) => listed(`d${i}`, `d${i}`, FOLDER)),
-    );
-
-    await crawlFolder(0, "root", env);
-
-    expect(await rowsOf(env.DB, "crawlPending")).toHaveLength(120);
-  });
-
-  it("stores nothing for an empty folder", async () => {
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
-
-    expect(await crawlFolder(0, "root", env)).toEqual({ fileCount: 0, folderIds: [] });
-    expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
-  });
-
-  it("updates a re-crawled file that was renamed, moved and resized", async () => {
-    const file = { ...listed("f1", "old.txt"), size: 1 };
-
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([file]);
-    await crawlFolder(0, "folderA", env);
-
-    vi.mocked(listDriveFolder).mockResolvedValueOnce([
-      { ...file, name: "new.md", mimeType: "text/markdown", size: 2 },
-    ]);
-    await crawlFolder(0, "folderB", env);
-
-    // The update keeps the row's seq, which is its search index rowid.
-    expect(await rowsOf(env.DB, "driveItems")).toEqual([
-      {
-        seq: 1,
-        id: "f1",
-        driveIdx: 0,
-        parentId: "folderB",
-        name: "new.md",
-        mimeType: "text/markdown",
-        size: 2,
-        modifiedTime: null,
-        feedSeq: null,
-        shortcutTargetId: null,
-      },
-    ]);
-  });
-
-  describe("files the listing no longer holds", () => {
-    const row = (id: string, parentId: string) => ({
-      id,
-      driveIdx: 0,
-      parentId,
-      name: `${id}.txt`,
-      mimeType: "text/plain",
-    });
-    const idsOf = async () => (await rowsOf(env.DB, "driveItems")).map((r) => r.id).sort();
-
-    it("removes the folder's rows that the listing lacks, and no other folder's", async () => {
-      await insertRows(env.DB, "driveItems", [
-        row("kept", "dir"),
-        row("gone", "dir"),
-        row("elsewhere", "other"),
-      ]);
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listed("kept", "kept.txt")]);
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual(["elsewhere", "kept"]);
-    });
-
-    it("empties a folder whose listing is empty", async () => {
-      await insertRows(env.DB, "driveItems", [row("a", "dir"), row("b", "dir")]);
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([]);
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual([]);
-    });
-
-    it("removes more rows than one statement can bind", async () => {
-      vi.mocked(listDriveFolder).mockResolvedValueOnce(
-        Array.from({ length: 250 }, (_, i) => listed(`f${i}`, `f${i}.txt`)),
-      );
-      await crawlFolder(0, "dir", env);
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listed("f0", "f0.txt")]);
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual(["f0"]);
-    });
-
-    it("keeps a row the feed wrote after the listing was read", async () => {
-      vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
-        const read: DriveFile[] = [];
-        vi.mocked(fetchChanges).mockResolvedValueOnce(
-          page([change("late", "late.txt", "dir")], { newStartPageToken: "next" }),
-        );
-        await runIncrementalSync(0, withDrives(1));
-        return read;
-      });
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual(["late"]);
-    });
-
-    it("does not write back a file the feed removed after the listing was read", async () => {
-      await insertRows(env.DB, "driveItems", row("doomed", "dir"));
-      vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
-        const read = [listed("doomed", "doomed.txt"), listed("stays", "stays.txt")];
-        vi.mocked(fetchChanges).mockResolvedValueOnce(
-          page([{ fileId: "doomed", removed: true }], { newStartPageToken: "next" }),
-        );
-        await runIncrementalSync(0, withDrives(1));
-        return read;
-      });
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual(["stays"]);
-    });
-
-    it("does not write back a file the feed removed when it was never indexed", async () => {
-      vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
-        const read = [listed("doomed", "doomed.txt")];
-        vi.mocked(fetchChanges).mockResolvedValueOnce(
-          page([{ fileId: "doomed", removed: true }], { newStartPageToken: "next" }),
-        );
-        await runIncrementalSync(0, withDrives(1));
-        return read;
-      });
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual([]);
-    });
-
-    it("writes a file the feed removed and then restored", async () => {
-      vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
-        const read = [listed("back", "back.txt")];
-        vi.mocked(fetchChanges)
-          .mockResolvedValueOnce(page([{ fileId: "back", removed: true }], { nextPageToken: "p2" }))
-          .mockResolvedValueOnce(
-            page([change("back", "back.txt", "dir")], { newStartPageToken: "next" }),
-          );
-        await runIncrementalSync(0, withDrives(1));
-        return read;
-      });
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual(["back"]);
-    });
-
-    it("writes a file the feed removed before the counter was read", async () => {
-      vi.mocked(fetchChanges).mockResolvedValueOnce(
-        page([{ fileId: "old", removed: true }], { newStartPageToken: "next" }),
-      );
-      await runIncrementalSync(0, withDrives(1));
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listed("old", "old.txt")]);
-
-      await crawlFolder(0, "dir", env);
-
-      expect(await idsOf()).toEqual(["old"]);
-    });
-  });
-
-  describe("against the change feed", () => {
-    // A move leaves the modified time as it was, so both sides carry the same one.
-    const MODIFIED = "2026-01-01T00:00:00Z";
-    const listing = (name: string) => ({ ...listed("f1", name), modifiedTime: MODIFIED });
-    const move = (parent: string): DriveChange => ({
-      fileId: "f1",
-      removed: false,
-      file: {
-        id: "f1",
-        name: "a.txt",
-        mimeType: "text/plain",
-        parents: [parent],
-        modifiedTime: MODIFIED,
-      },
-    });
-    const rowOf = async () => (await rowsOf(env.DB, "driveItems"))[0];
-
-    async function applyFeed(...changes: DriveChange[]) {
-      vi.mocked(fetchChanges).mockResolvedValueOnce(page(changes, { newStartPageToken: "next" }));
-      await runIncrementalSync(0, withDrives(1));
+    tree.root = [{ ...listed("kept", "renamed.txt"), size: 2 }];
+    await all(env.DB, db.updateTable("syncState").set({ pageToken: null }));
+    await syncDrive(0, env);
+    let step = await startCrawl(0, env);
+    while (step) {
+      expect(await idsOf()).toEqual(["gone", "kept"]);
+      expect((await stateOf()).crawledAt).toBe(crawledAt);
+      step = await crawlStep(step, env);
     }
 
-    it("keeps a move the feed applied while the listing was being read", async () => {
-      vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
-        const read = [listing("a.txt")];
-        await applyFeed(move("folderB"));
-        return read;
-      });
+    // The update keeps the row's seq, which is its search index rowid.
+    expect(await rowsOf(env.DB, "driveItems")).toMatchObject([
+      { seq: 1, id: "kept", name: "renamed.txt", size: 2, epoch: 2 },
+    ]);
+  });
 
-      await crawlFolder(0, "folderA", env);
+  it("replays the changes made while it ran from the token it took at the start", async () => {
+    tree.root = [listed("stale", "stale.txt")];
+    vi.mocked(fetchChanges).mockResolvedValueOnce(
+      page([{ fileId: "stale", removed: true }, change("new", "new.txt")], {
+        newStartPageToken: "next",
+      }),
+    );
 
-      expect(await rowOf()).toMatchObject({ parentId: "folderB", name: "a.txt" });
+    await crawl();
+
+    expect(fetchChanges).toHaveBeenCalledExactlyOnceWith(0, "t0", env);
+    expect(await idsOf()).toEqual(["new"]);
+    expect(await rowsOf(env.DB, "driveItems")).toMatchObject([{ epoch: 1 }]);
+  });
+
+  it("drops a step of an older crawl without listing anything", async () => {
+    await crawl();
+    vi.mocked(listChildren).mockClear();
+    await all(env.DB, db.updateTable("syncState").set({ pageToken: null }));
+    await syncDrive(0, env);
+    await startCrawl(0, env);
+
+    expect(await crawlStep({ type: "step", driveIdx: 0, epoch: 1 }, env)).toBeNull();
+    expect(listChildren).not.toHaveBeenCalled();
+    expect(await rowsOf(env.DB, "crawlPending")).toEqual([{ driveIdx: 0, folderId: "root" }]);
+  });
+
+  it("writes nothing from a step whose crawl was replaced while it listed", async () => {
+    tree.root = [listed("old", "old", FOLDER)];
+    await clearTables(env.DB, "syncState");
+    await syncDrive(0, env);
+    const step = await startCrawl(0, env);
+
+    vi.mocked(listChildren).mockImplementationOnce(async () => {
+      await all(env.DB, db.updateTable("syncState").set({ pageToken: null }));
+      await startCrawl(0, env);
+      return [{ ...listed("old", "old", FOLDER), parents: ["root"] }];
     });
+    await crawlStep(step!, env);
 
-    it("keeps a move the feed applied to a row the crawl had already written", async () => {
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listing("a.txt")]);
-      await crawlFolder(0, "folderA", env);
+    expect(await rowsOf(env.DB, "driveItems")).toEqual([]);
+    expect(await rowsOf(env.DB, "crawlPending")).toEqual([{ driveIdx: 0, folderId: "root" }]);
+    expect((await stateOf()).epoch).toBe(2);
+  });
 
-      vi.mocked(listDriveFolder).mockImplementationOnce(async () => {
-        const read = [listing("a.txt")];
-        await applyFeed(move("folderB"));
-        return read;
-      });
-      await crawlFolder(0, "folderA", env);
+  it("ignores a second start for a crawl that has already started", async () => {
+    await clearTables(env.DB, "syncState");
+    await syncDrive(0, env);
+    const first = await startCrawl(0, env);
 
-      expect(await rowOf()).toMatchObject({ parentId: "folderB" });
-    });
+    expect(await startCrawl(0, env)).toBeNull();
+    expect(first).toEqual({ type: "step", driveIdx: 0, epoch: 1 });
+    expect((await stateOf()).epoch).toBe(1);
+  });
 
-    it("applies a listing read after the feed wrote the row", async () => {
-      await applyFeed(move("folderA"));
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listing("renamed.txt")]);
+  it("resumes a stalled crawl where it stopped", async () => {
+    tree.root = [listed("a", "a", FOLDER), listed("b", "b", FOLDER)];
+    tree.a = [listed("x", "x.txt")];
+    tree.b = [listed("y", "y.txt")];
+    await clearTables(env.DB, "syncState");
+    await syncDrive(0, env);
+    await crawlStep((await startCrawl(0, env))!, env);
+    // The next message is lost. Past the stale window, the cron queues the step again.
+    await all(env.DB, db.updateTable("syncState").set({ crawlTouchedAt: 0 }));
+    sendCrawl.mockClear();
 
-      await crawlFolder(0, "folderB", env);
+    await syncDrive(0, env);
+    let step = sendCrawl.mock.calls[0][0];
+    while (step) {
+      step = await crawlStep(step, env);
+    }
 
-      expect(await rowOf()).toMatchObject({ parentId: "folderB", name: "renamed.txt" });
-    });
-
-    it("applies a listing to rows the feed has not written", async () => {
-      await insertRows(env.DB, "driveItems", {
-        id: "f1",
-        driveIdx: 0,
-        parentId: "x",
-        name: "old.txt",
-        mimeType: "text/plain",
-      });
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listing("new.txt")]);
-
-      await crawlFolder(0, "folderB", env);
-
-      expect(await rowOf()).toMatchObject({ parentId: "folderB", name: "new.txt" });
-    });
-
-    it("applies each change in the feed whatever modified time the row holds", async () => {
-      await insertRows(env.DB, "driveItems", {
-        id: "f1",
-        driveIdx: 0,
-        parentId: "x",
-        name: "newer.txt",
-        mimeType: "text/plain",
-        modifiedTime: Date.parse("2026-02-01T00:00:00Z"),
-      });
-
-      await applyFeed(move("folderB"));
-
-      expect(await rowOf()).toMatchObject({ parentId: "folderB", name: "a.txt" });
-    });
-
-    it("applies a listing read after a feed of several pages", async () => {
-      vi.mocked(fetchChanges)
-        .mockResolvedValueOnce(page([move("folderB")], { nextPageToken: "p2" }))
-        .mockResolvedValueOnce(page([upsert("g", "g.txt")], { newStartPageToken: "next" }));
-      await runIncrementalSync(0, withDrives(1));
-      vi.mocked(listDriveFolder).mockResolvedValueOnce([listing("later.txt")]);
-
-      await crawlFolder(0, "folderC", env);
-
-      expect(await rowOf()).toMatchObject({ parentId: "folderC", name: "later.txt" });
-    });
+    expect(await idsOf()).toEqual(["a", "b", "x", "y"]);
+    expect((await stateOf()).status).toBe("idle");
   });
 });

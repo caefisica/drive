@@ -5,7 +5,7 @@ import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { FakeDrive, file, folder, type FakeFile } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows } from "#src/test-support/tables";
-import { crawlFolder, initializeSyncState } from "./drive-sync";
+import { crawlStep, startCrawl, syncDrive } from "./drive-sync";
 import { readPath } from "./listing";
 
 vi.mock("void/queues", () => ({ queues: { crawl: { send: vi.fn() } } }));
@@ -16,13 +16,14 @@ const creds = { name: "d", clientId: "c", clientSecret: "s", refreshToken: "r" }
 let env: Parameters<typeof readPath>[2];
 let fake: FakeDrive;
 
-// Runs the crawl as the queue does: from the root, one message per folder.
+// Asks for a crawl the way docs/sync.md says to, then runs it as the queue does.
 async function crawlAll() {
-  await initializeSyncState(0, ROOT, env);
+  await all(env.DB, db.updateTable("syncState").set({ pageToken: null }));
+  await syncDrive(0, env);
 
-  const queue = [ROOT];
-  while (queue.length > 0) {
-    queue.push(...(await crawlFolder(0, queue.shift()!, env)).folderIds);
+  let step = await startCrawl(0, env);
+  while (step) {
+    step = await crawlStep(step, env);
   }
 }
 
@@ -60,13 +61,14 @@ describe("readPath before the crawl", () => {
     fake.put(folder("D", "Docs", ROOT), file("A", "a.txt", "D"));
     expect(await read()).toEqual({ status: "not-crawled" });
 
-    await initializeSyncState(0, ROOT, env);
+    await syncDrive(0, env);
+    let step = await startCrawl(0, env);
     expect(await read()).toEqual({ status: "not-crawled" });
 
-    const { folderIds } = await crawlFolder(0, ROOT, env);
-    expect(await read("Docs")).toEqual({ status: "not-crawled" });
-
-    await crawlFolder(0, folderIds[0], env);
+    while (step) {
+      expect(await read("Docs")).toEqual({ status: "not-crawled" });
+      step = await crawlStep(step, env);
+    }
     expect(await read("Docs")).toMatchObject({ status: "found", finalId: "D" });
   });
 

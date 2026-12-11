@@ -10,13 +10,7 @@ import {
   type Generated,
 } from "kysely";
 
-import type {
-  crawlPending,
-  driveItems,
-  driveRemovals,
-  folderPasswords,
-  syncState,
-} from "#db/schema";
+import type { crawlPending, driveItems, folderPasswords, syncState } from "#db/schema";
 
 // db/schema.ts stays the source of truth because Void generates the migrations from it. A column
 // the insert model makes optional has a default or allows null, so an insert may omit it.
@@ -31,7 +25,6 @@ type Columns<T extends Table> = {
 
 export type Database = {
   driveItems: Columns<typeof driveItems>;
-  driveRemovals: Columns<typeof driveRemovals>;
   crawlPending: Columns<typeof crawlPending>;
   syncState: Columns<typeof syncState>;
   folderPasswords: Columns<typeof folderPasswords>;

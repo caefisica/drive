@@ -21,7 +21,9 @@ export const driveItems = sqliteTable(
     mimeType: text("mime_type").notNull(),
     size: integer("size"),
     modifiedTime: integer("modified_time"),
-    feedSeq: integer("feed_seq"),
+    // The crawl that last listed the file, or that was current when the feed last wrote it. The end
+    // of a crawl deletes the drive's rows with an older number.
+    epoch: integer("epoch").notNull().default(0),
     // The file a shortcut points at. `mimeType` holds the mime type of that target, so a shortcut to
     // a folder is listed and opened as a folder.
     shortcutTargetId: text("shortcut_target_id"),
@@ -29,22 +31,6 @@ export const driveItems = sqliteTable(
   (t) => [
     uniqueIndex("idx_di_drive_id").on(t.driveIdx, t.id),
     index("idx_di_siblings").on(t.driveIdx, t.parentId, t.name),
-  ],
-);
-
-// A file the change feed removed, kept briefly so that a crawl listing read before the removal
-// cannot write the file back. `feedSeq` is the number of the batch that removed it.
-export const driveRemovals = sqliteTable(
-  "drive_removals",
-  {
-    id: text("id").notNull(),
-    driveIdx: integer("drive_idx").notNull(),
-    feedSeq: integer("feed_seq").notNull(),
-    removedAt: integer("removed_at").notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.driveIdx, t.id] }),
-    index("idx_dr_drive_seq").on(t.driveIdx, t.feedSeq),
   ],
 );
 
@@ -60,7 +46,7 @@ export const folderPasswords = sqliteTable(
   (t) => [primaryKey({ columns: [t.driveIdx, t.folderId] })],
 );
 
-// A folder the crawl has queued and not yet read. The crawl of a drive is complete when none is left.
+// A folder the crawl has found and not yet listed. The crawl of a drive is complete when none is left.
 export const crawlPending = sqliteTable(
   "crawl_pending",
   {
@@ -72,15 +58,17 @@ export const crawlPending = sqliteTable(
 
 export const syncState = sqliteTable("sync_state", {
   driveIdx: integer("drive_idx").primaryKey(),
-  // The real ID of the drive's root, which the rows' parent IDs use. The init stores it, asking
-  // Google when the drive is configured with the `root` alias.
+  // The real ID of the drive's root, which the rows' parent IDs use. A crawl's start stores it,
+  // asking Google when the drive is configured with the `root` alias.
   rootId: text("root_id"),
   pageToken: text("page_token"),
   lastSyncedAt: integer("last_synced_at"),
-  // Set when the crawl has read every folder. Pages list a drive only after it is set.
+  // Set when a crawl has listed every folder. Pages list a drive only after it is set.
   crawledAt: integer("crawled_at"),
-  crawlRequestedAt: integer("crawl_requested_at"),
-  feedSeq: integer("feed_seq").notNull().default(0),
+  // The number of the drive's latest crawl, which stamps the rows it lists.
+  epoch: integer("epoch").notNull().default(0),
+  // When a crawl was last claimed, started or advanced. A crawl silent for long has lost its message.
+  crawlTouchedAt: integer("crawl_touched_at"),
   status: text("status")
     .$type<"idle" | "crawling" | "syncing" | "error">()
     .notNull()

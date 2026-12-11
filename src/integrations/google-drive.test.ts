@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { getAccessToken, listDriveFolder, resolveFolderId } from "./google-drive";
-import { FakeDrive, file } from "#src/test-support/fake-drive";
+import { getAccessToken, listChildren, resolveFolderId } from "./google-drive";
+import { FakeDrive, file, folder } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 
 const drives = [
@@ -136,7 +136,7 @@ describe("getAccessToken", () => {
   });
 });
 
-describe("listDriveFolder", () => {
+describe("listChildren", () => {
   const ROOT = "0ARealRoot";
   let fake: FakeDrive;
 
@@ -149,9 +149,28 @@ describe("listDriveFolder", () => {
     fake.listPageSize = 2;
     fake.put(...["a", "b", "c", "d", "e"].map((n) => file(n, `${n}.txt`, ROOT)));
 
-    const files = await listDriveFolder(0, ROOT, env);
+    const files = await listChildren(0, [ROOT], env);
 
     expect(files.map((f) => f.id)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("lists the children of several folders in one query, each with its parent", async () => {
+    fake.put(
+      folder("A", "A", ROOT),
+      folder("B", "B", ROOT),
+      file("a", "a.txt", "A"),
+      file("b", "b.txt", "B"),
+      file("c", "c.txt", "C"),
+    );
+    const before = fake.requests.filter((url) => url.pathname.endsWith("/files")).length;
+
+    const files = await listChildren(0, ["A", "B"], env);
+
+    expect(files.map((f) => [f.id, f.parents])).toEqual([
+      ["a", ["A"]],
+      ["b", ["B"]],
+    ]);
+    expect(fake.requests.filter((url) => url.pathname.endsWith("/files"))).toHaveLength(before + 1);
   });
 
   it("returns a shortcut as itself, with the target it points at", async () => {
@@ -160,7 +179,7 @@ describe("listDriveFolder", () => {
       shortcutTo: { id: "target", mimeType: "application/pdf" },
     });
 
-    const [listedFile] = await listDriveFolder(0, ROOT, env);
+    const [listedFile] = await listChildren(0, [ROOT], env);
 
     expect(listedFile).toMatchObject({
       id: "link",
@@ -172,7 +191,7 @@ describe("listDriveFolder", () => {
   it("leaves out the .password file", async () => {
     fake.put(file("a", "a.txt", ROOT), file("p", ".password", ROOT));
 
-    const files = await listDriveFolder(0, ROOT, env);
+    const files = await listChildren(0, [ROOT], env);
 
     expect(files.map((f) => f.id)).toEqual(["a"]);
   });
@@ -180,9 +199,9 @@ describe("listDriveFolder", () => {
   it("reads Google on every call and stores nothing in KV", async () => {
     fake.put(file("a", "a.txt", ROOT));
 
-    await listDriveFolder(0, ROOT, env);
+    await listChildren(0, [ROOT], env);
     const requests = fake.requests.length;
-    await listDriveFolder(0, ROOT, env);
+    await listChildren(0, [ROOT], env);
 
     expect(fake.requests.length).toBeGreaterThan(requests);
     const keys = (await env.KV.list()).keys.map((key) => key.name);
@@ -199,6 +218,6 @@ describe("listDriveFolder", () => {
       ),
     );
 
-    await expect(listDriveFolder(0, ROOT, env)).rejects.toThrow("Drive list failed: 500");
+    await expect(listChildren(0, [ROOT], env)).rejects.toThrow("Drive list failed: 500");
   });
 });

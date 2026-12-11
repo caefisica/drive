@@ -1,22 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { all, db } from "#src/db";
-import { runIncrementalSync } from "#src/services/drive-sync";
+import { runIncrementalSync, syncDrive } from "#src/services/drive-sync";
 import { itemUrls } from "#src/services/item-urls";
 import { bindings } from "#src/test-support/platform";
 import crawl from "./crawl";
 
 const sendCrawl = vi.hoisted(() => vi.fn());
 
-vi.mock("void/queues", () => ({
-  queues: {
-    crawl: {
-      sendBatch: (batch: { body: unknown }[]) => {
-        for (const { body } of batch) sendCrawl(body);
-      },
-    },
-  },
-}));
+vi.mock("void/queues", () => ({ queues: { crawl: { send: sendCrawl } } }));
 
 type Env = Parameters<typeof runIncrementalSync>[1];
 
@@ -52,10 +44,10 @@ function stubGoogle() {
         return Response.json({ changes, newStartPageToken: "t1" });
       }
 
-      const parent = /^'([^']+)' in parents/.exec(url.searchParams.get("q") ?? "")?.[1];
+      const [, parent] = /'([^']+)' in parents/.exec(url.searchParams.get("q") ?? "") ?? [];
       const files = [
-        { id: "docs", name: "docs", mimeType: FOLDER },
-        { id: "top", name: "top.txt", mimeType: "text/plain" },
+        { id: "docs", name: "docs", mimeType: FOLDER, parents: [parent] },
+        { id: "top", name: "top.txt", mimeType: "text/plain", parents: [parent] },
       ];
 
       return Response.json({ files: parent === "docs" ? [] : files });
@@ -75,6 +67,13 @@ function messages() {
   return sendCrawl.mock.calls.map(([body]) => body);
 }
 
+// Consumes the queue as the platform does, until no message is left.
+async function drain() {
+  for (let next = 0; next < messages().length; next++) {
+    await consume(messages()[next]);
+  }
+}
+
 beforeAll(() => {
   env = bindings() as unknown as Env;
 });
@@ -85,6 +84,7 @@ beforeEach(async () => {
   sendCrawl.mockReset();
   await all(env.DB, db.deleteFrom("driveItems"));
   await all(env.DB, db.deleteFrom("syncState"));
+  await all(env.DB, db.deleteFrom("crawlPending"));
 });
 
 afterEach(async () => {
@@ -101,14 +101,21 @@ describe.each(cases)("crawl of $name", ({ config, root }) => {
   });
 
   it("starts at the ID Google reports as the parent of the top-level files", async () => {
-    await consume({ type: "init", driveIdx: 0 });
+    await syncDrive(0, env);
+    await consume(messages()[0]);
 
-    expect(messages()).toEqual([{ type: "folder", driveIdx: 0, folderId: root }]);
+    expect(messages()).toEqual([
+      { type: "start", driveIdx: 0 },
+      { type: "step", driveIdx: 0, epoch: 1 },
+    ]);
+    expect(await all(env.DB, db.selectFrom("crawlPending").select("folderId"))).toEqual([
+      { folderId: root },
+    ]);
   });
 
   it("links top-level files and files the change feed adds there to the drive's root", async () => {
-    await consume({ type: "init", driveIdx: 0 });
-    await consume(messages()[0]);
+    await syncDrive(0, env);
+    await drain();
 
     changes = [
       {
@@ -129,4 +136,10 @@ describe.each(cases)("crawl of $name", ({ config, root }) => {
     });
     expect(new Set(rows.map((row) => row.parentId))).toEqual(new Set([root]));
   });
+});
+
+it("acks and drops a message of an older release", async () => {
+  await consume({ type: "folder", driveIdx: 0, folderId: "x" });
+
+  expect(messages()).toEqual([]);
 });
