@@ -3,8 +3,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { FakeDrive, file } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
+import { all, db } from "#src/db";
 import { clearTables, insertRows } from "#src/test-support/tables";
-import { crawlFolder } from "./drive-sync";
+import { crawlStep } from "./drive-sync";
 import { readPath } from "./listing";
 import { searchIndex } from "./search";
 
@@ -69,7 +70,7 @@ async function rowsReadBy(action: () => Promise<unknown>): Promise<number> {
 
 beforeAll(async () => {
   const { DB } = bindings();
-  await clearTables(DB, "driveItems", "driveRemovals", "syncState", "crawlPending");
+  await clearTables(DB, "driveItems", "syncState", "crawlPending");
 
   // Folder F<f> holds `notes <f> <i>.pdf` with ID F<f>-<i>. SQLite generates the rows, so the seed
   // is one statement whatever the drive's size.
@@ -120,7 +121,7 @@ describe("rows read per request", () => {
     expect(rows).toBeLessThan(BUDGET);
   });
 
-  it("a crawled folder reads its own rows", async () => {
+  it("a crawl step reads the rows of the folders it lists", async () => {
     const fake = new FakeDrive(ROOT);
     fake.install();
     fake.put(
@@ -128,9 +129,19 @@ describe("rows read per request", () => {
         file(`F42-${i}`, `notes 42 ${i}.pdf`, "F42"),
       ),
     );
+    await all(
+      env.DB,
+      db.updateTable("syncState").set({ status: "crawling", epoch: 1 }).where("driveIdx", "=", 0),
+    );
+    await insertRows(env.DB, "crawlPending", { driveIdx: 0, folderId: "F42" });
 
-    const rows = await rowsReadBy(() => crawlFolder(0, "F42", env));
+    const rows = await rowsReadBy(() => crawlStep({ type: "step", driveIdx: 0, epoch: 1 }, env));
+    const listed = await all(
+      env.DB,
+      db.selectFrom("driveItems").select("id").where("parentId", "=", "F42").where("epoch", "=", 1),
+    );
 
+    expect(listed).toHaveLength(FILES_PER_FOLDER);
     expect(rows).toBeLessThan(BUDGET);
   });
 });

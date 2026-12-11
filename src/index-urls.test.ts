@@ -7,7 +7,7 @@ import crawl from "../queues/crawl";
 import { all, db } from "#src/db";
 import { readPath } from "#src/services/listing";
 import { itemUrls } from "#src/test-support/item-urls";
-import { runIncrementalSync } from "#src/services/drive-sync";
+import { runIncrementalSync, syncDrive } from "#src/services/drive-sync";
 import { FakeDrive, file, folder } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 
@@ -117,8 +117,13 @@ async function request(app: Hono<CloudEnv>, path: string, init: RequestInit = {}
 }
 
 const writers = {
+  // Finishes the crawl in flight, or asks for a new one as the operator does.
   crawl: async () => {
-    local.queued.push({ type: "folder", driveIdx: 0, folderId: fake.rootId });
+    if (local.queued.length === 0) {
+      await all(d1, db.updateTable("syncState").set({ pageToken: null }));
+      await syncDrive(0, env as never);
+    }
+
     await drainCrawlQueue();
   },
   cron: async () => {
@@ -221,16 +226,15 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     };
   });
 
-  // The init stores the change token. A crawl of the folders may follow it, and the drive may
-  // change while or after it runs.
+  // Starts the first crawl, which stores the change token. The crawl either ends or leaves its
+  // next step queued, and the drive may change while or after it runs.
   async function init({ crawled }: { crawled: boolean }) {
     seed(root);
-    await consume({ type: "init", driveIdx: 0 });
+    await syncDrive(0, env as never);
+    await consume(local.queued.shift());
 
     if (crawled) {
       await drainCrawlQueue();
-    } else {
-      local.queued.length = 0;
     }
   }
 
@@ -366,7 +370,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
   });
 
   it("links a file to the drive when a folder on its way up is not indexed", async () => {
-    await init({ crawled: false });
+    await init({ crawled: true });
     fake.put(file("lost", "lost.txt", "unindexed-folder"));
 
     await runIncrementalSync(0, env as never);
@@ -374,7 +378,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     expect((await urlsOfIndex()).lost).toBe("/0/");
   });
 
-  it("keeps a move the feed applied while a crawl's listing of the old folder was in flight", async () => {
+  it("keeps a move made while a crawl's listing of the old folder was in flight", async () => {
     await init({ crawled: false });
 
     // The listing is read before the move and arrives after the feed applied it.
@@ -390,12 +394,13 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
       await held;
     };
 
-    const crawling = consume({ type: "folder", driveIdx: 0, folderId: fake.rootId });
+    const crawling = consume(local.queued.shift());
     await listing;
     fake.move("T1", "D1");
     await runIncrementalSync(0, env as never);
     release();
     await crawling;
+    await drainCrawlQueue();
 
     const rows = await indexRows();
     expect(rows.find((row) => row.id === "T1")).toMatchObject({ parentId: "D1" });

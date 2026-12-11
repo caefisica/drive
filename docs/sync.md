@@ -25,46 +25,55 @@ drive.
 ## Crawl queue
 
 [queues/crawl.ts](../queues/crawl.ts) consumes the `crawl` queue one message at
-a time and retries a failed message 3 times. It handles two message bodies:
+a time and retries a failed message 3 times. A crawl is a chain of messages for
+one drive: one `start`, then one `step` at a time. Each message queues the next
+before it is acknowledged. A message of any other shape is acknowledged and
+dropped.
 
 ```json
-{ "type": "init", "driveIdx": 0 }
-{ "type": "folder", "driveIdx": 0, "folderId": "…" }
+{ "type": "start", "driveIdx": 0 }
+{ "type": "step", "driveIdx": 0, "epoch": 1 }
 ```
 
-- `init` stores Drive's current change token in `sync_state` and clears
-  `crawled_at`, then enqueues a `folder` message for the drive's root. It looks
-  the root up first, so a My Drive configured as `root` starts at its real ID
-  ([`sync_state.root_id`](architecture.md#sync_state)).
-- `folder` reads the drive's `feed_seq`, lists the folder from Drive, upserts
-  every item except rows the change feed stamped after that read, and enqueues a
-  `folder` message for each subfolder. It keeps the list of folders still to
-  read, and sets `crawled_at` when that list is empty.
+- `start` looks up the drive's root, so a My Drive configured as `root` starts
+  at its real ID ([`sync_state.root_id`](architecture.md#sync_state)), and takes
+  Drive's current change token. One batch stores both, raises the drive's
+  `epoch` by one and puts the root alone on the `crawl_pending` list.
+- `step` lists the children of up to 20 pending folders with one Drive query.
+  One batch upserts every child stamped with the crawl's `epoch`, takes the
+  listed folders off the list and puts their subfolders on it. A step whose
+  `epoch` is not the drive's current one does nothing.
+- The step that finds the list empty ends the crawl. It deletes the drive's rows
+  with an older `epoch`, which are the files no step listed, sets `crawled_at`
+  and replays the change feed from the token the start took.
 
-`syncDrive` queues `init` for a drive that has no change token. The
-[conditions](architecture.md#when-init-may-be-queued) keep overlapping ticks and
-webhooks from queuing it twice and let a lost `init` be queued again.
+`syncDrive` queues `start` for a drive that has no change token. The
+[conditions](architecture.md#when-a-crawl-message-is-queued) keep overlapping
+ticks and webhooks from queuing it twice and resume a crawl whose message was
+lost.
 
-A folder message that fails 3 times is dropped, and its drive keeps answering
-503 because the crawl never empties its list. Crawl the drive again by clearing
-its change token. The next cron tick queues `init`. `0` is the drive's index:
+Crawl a drive again by clearing its change token. The next cron tick queues
+`start`. `0` is the drive's index:
 
 ```sh
 vp exec void db execute --remote "UPDATE sync_state SET page_token = NULL WHERE drive_idx = 0"
 ```
 
+Pages keep serving the previous crawl's rows until the new crawl ends. The
+change feed waits while a crawl runs, so changes made meanwhile show when the
+crawl ends.
+
 ## Incremental sync
 
 `syncDrive(driveIdx, env)` is what the cron job and the webhook call. When the
-drive has a stored token it runs `runIncrementalSync`, which reads Drive's
-change feed from that token page by page. For each change it deletes the row of
-a removed or trashed file, and inserts or updates the row of any other file with
-its name and parent as Drive reports them. A renamed or moved folder is one row
-change, and the URLs below it follow. Each page is one D1 batch that first bumps
-the drive's `feed_seq` and stamps the rows it writes with the new value (see the
-[concurrency rule](architecture.md#concurrency-rule)). After the last page it
-stores the new token and sets the status to `idle`. On an error it sets the
-status to `error` and rethrows, and the next tick tries again.
+drive has a stored token and no crawl runs, it runs `runIncrementalSync`, which
+reads Drive's change feed from that token page by page. For each change it
+deletes the row of a removed or trashed file, and inserts or updates the row of
+any other file with its name and parent as Drive reports them. A renamed or
+moved folder is one row change, and the URLs below it follow. Each page is one
+D1 batch that writes the changes and moves the token to the next page. After the
+last page it sets the status to `idle`. On an error it sets the status to
+`error` and rethrows, and the next tick resumes from the last stored token.
 
 ### Cron
 
