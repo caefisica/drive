@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { all, db } from "#src/db";
 import { runIncrementalSync, syncDrive } from "#src/services/drive-sync";
-import { itemUrls } from "#src/services/item-urls";
+import { itemUrls } from "#src/test-support/item-urls";
 import { bindings } from "#src/test-support/platform";
 import crawl from "./crawl";
 
