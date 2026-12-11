@@ -1,0 +1,87 @@
+import type { CloudEnv } from "void";
+
+import { getDrives, parseDriveIdx, summarizeDrive } from "#src/config";
+import { getFileKind } from "#src/file-kind";
+import { isWorkspaceFile, WORKSPACE_EXTENSION } from "#src/integrations/google-drive";
+import { signStreamToken } from "#src/services/crypto";
+import { firstLockedFolder, getUnlockedFolders } from "#src/services/folder-access";
+import { readPath } from "#src/services/listing";
+import { renderPreview } from "#src/services/preview";
+
+export type PageRequest = { driveIdx: number; segments: string[]; isDirectory: boolean };
+
+// A browse URL is `/<drive>/<name>/<name>...`; a trailing slash or a bare drive asks for a folder.
+export function parsePagePath(raw: string): PageRequest | null {
+  const parts = raw.replace(/^\//, "").split("/").filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const driveIdx = parseDriveIdx(parts[0]);
+  if (driveIdx === null) return null;
+
+  const segments = parts.slice(1).map((segment) => {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment;
+    }
+  });
+
+  return { driveIdx, segments, isDirectory: raw.endsWith("/") || segments.length === 0 };
+}
+
+// The view model of one browse page: a password gate, a folder or a file. `path` is the URL the
+// page answers, so the gate can send the visitor back to it.
+export async function loadPage(
+  { driveIdx, segments, isDirectory }: PageRequest,
+  path: string,
+  cookie: string | undefined,
+  env: CloudEnv["Bindings"],
+) {
+  const drives = getDrives(env);
+  const drive = drives[driveIdx];
+  if (!drive) return { type: "not-found" as const };
+
+  const [resolved, unlocked] = await Promise.all([
+    readPath(driveIdx, segments, env, { list: isDirectory }),
+    getUnlockedFolders(cookie, env.UNLOCK_SECRET),
+  ]);
+  if (resolved.status !== "found") return { type: resolved.status };
+
+  const frame = {
+    drives: drives.map(summarizeDrive),
+    drive: summarizeDrive(drive),
+    driveIdx,
+    path,
+  };
+
+  const lockedId = firstLockedFolder(driveIdx, resolved.ids, resolved.protectedIds, unlocked);
+  if (lockedId) return { type: "locked" as const, ...frame, folderId: lockedId, segments };
+
+  const { finalId, item: file, listing } = resolved;
+
+  // A path of no segment, the only one with no item, is always a folder, so it has a listing.
+  if (listing || !file) {
+    const items = (listing ?? []).map((item) => ({ ...item, kind: getFileKind(item.mimeType) }));
+    return { type: "directory" as const, ...frame, segments, items };
+  }
+
+  const kind = getFileKind(file.mimeType);
+  const token = encodeURIComponent(await signStreamToken(finalId, driveIdx, env.STREAM_SECRET));
+  const query = `?d=${driveIdx}&t=${token}`;
+
+  // A failed preview still serves the page, with the download.
+  const renderedHtml = await renderPreview(driveIdx, { ...file, id: finalId, kind }, env).catch(
+    () => null,
+  );
+
+  return {
+    type: "file" as const,
+    ...frame,
+    segments: segments.slice(0, -1),
+    file: { ...file, kind },
+    streamUrl: `/api/stream/${finalId}${query}`,
+    exportUrl: isWorkspaceFile(file.mimeType) ? `/api/export/${finalId}${query}` : null,
+    exportExt: WORKSPACE_EXTENSION[file.mimeType] ?? "",
+    renderedHtml,
+  };
+}

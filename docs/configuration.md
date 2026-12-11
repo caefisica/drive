@@ -81,12 +81,12 @@ scope such as `https://www.googleapis.com/auth/drive.readonly`.
 ### Drive index
 
 A drive's position in the array is its index. URLs (`/0/…`), the `d` parameter
-of the API routes, the webhook path, and the rows in D1 and KV all use that
-index. Pages, `/api/stream`, `/api/export` and the webhook accept only a plain
-non-negative integer, with no sign, leading zero or fraction. A page URL with
-another form is not found, and the API routes answer 400. Append new drives.
-Reordering or removing one points existing URLs, rows and passwords at a
-different drive.
+of the API routes, the webhook path, folder passwords, and the rows in D1 and KV
+all use that index. Pages, `/api/stream`, `/api/export` and the webhook accept
+only a plain non-negative integer, with no sign, leading zero or fraction. A
+page URL with another form is not found, and the API routes answer 400. Append
+new drives. Reordering or removing one points existing URLs, rows and passwords
+at a different drive.
 
 If `DRIVES` is not valid JSON the app behaves as if no drive is configured and
 the home page says so.

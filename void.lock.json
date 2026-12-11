@@ -1,7 +1,17 @@
 {
   "version": 1,
   "source": {
-    "name": "drive"
+    "name": "drive",
+    "ratelimits": [
+      {
+        "name": "UNLOCK_LIMITER",
+        "namespace_id": "1001",
+        "simple": {
+          "limit": 10,
+          "period": 60
+        }
+      }
+    ]
   },
   "resolved": {
     "name": "drive",
@@ -19,7 +29,17 @@
         "binding": "KV",
         "id": "8477960ffeb4403ab713ba745f634507"
       }
+    ],
+    "ratelimits": [
+      {
+        "name": "UNLOCK_LIMITER",
+        "namespace_id": "1001",
+        "simple": {
+          "limit": 10,
+          "period": 60
+        }
+      }
     ]
   },
-  "text": "{\n  \"name\": \"drive\",\n  \"account_id\": \"165a663123262d8ba6c08e92cff7e056\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"drive-db\",\n      \"database_id\": \"0cc8987c-48ee-4737-b9a4-5d0b365298a8\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"kv_namespaces\": [\n    {\n      \"binding\": \"KV\",\n      \"id\": \"8477960ffeb4403ab713ba745f634507\"\n    }\n  ]\n}\n"
+  "text": "{\n  \"name\": \"drive\",\n  \"account_id\": \"165a663123262d8ba6c08e92cff7e056\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"drive-db\",\n      \"database_id\": \"0cc8987c-48ee-4737-b9a4-5d0b365298a8\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"kv_namespaces\": [\n    {\n      \"binding\": \"KV\",\n      \"id\": \"8477960ffeb4403ab713ba745f634507\"\n    }\n  ],\n  \"ratelimits\": [\n    {\n      \"name\": \"UNLOCK_LIMITER\",\n      \"namespace_id\": \"1001\",\n      \"simple\": {\n        \"limit\": 10,\n        \"period\": 60\n      }\n    }\n  ]\n}\n"
 }

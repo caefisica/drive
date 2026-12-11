@@ -1,9 +1,9 @@
 import { sql, type SelectQueryBuilder } from "kysely";
 import type { CloudEnv } from "void";
 
-import { getDrive } from "#src/config";
-import { all, db } from "#src/db";
-import { FOLDER_MIME, getRootId } from "#src/integrations/google-drive";
+import { getDrive, realRootId } from "#src/config";
+import { batch, db, reader } from "#src/db";
+import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { idUrlName, urlPath } from "#src/url-names";
 
 // Drive nests folders far less deeply. The bound keeps a parent cycle in the index from looping.
@@ -68,21 +68,23 @@ export function chainsQuery(seeds: SeedQuery) {
     .$castTo<ChainRow>();
 }
 
-// The ID Drive reports as the parent of each drive's top-level files. Search never asks Google:
+// The root ID each crawl stored, read in the same batch as the chains.
+export function rootsQuery() {
+  return db.selectFrom("syncState").select(["driveIdx", "rootId"]);
+}
+
+// The ID Drive reports as the parent of each drive's top-level files. Links never ask Google:
 // without a stored root ID the links of that drive point at the drive.
-export async function rootIdsOf(
-  driveIdxs: number[],
+export function rootIds(
+  rows: { driveIdx: number; rootId: string | null }[],
   env: CloudEnv["Bindings"],
-): Promise<Map<number, string | null>> {
-  const unique = [...new Set(driveIdxs)];
-  const ids = await Promise.all(
-    unique.map((idx) => {
-      const drive = getDrive(idx, env);
-      return drive ? getRootId(idx, drive.rootId, env) : Promise.resolve(null);
+): Map<number, string | null> {
+  return new Map(
+    rows.map(({ driveIdx, rootId }) => {
+      const drive = getDrive(driveIdx, env);
+      return [driveIdx, drive ? realRootId(drive, rootId) : null];
     }),
   );
-
-  return new Map(unique.map((idx, i) => [idx, ids[i]]));
 }
 
 // Groups chain rows by the file they start from, keyed by `chainKey`.
@@ -127,14 +129,9 @@ export async function itemUrls(
       sql<number>`json_extract(j.value, '$.driveIdx')`.as("driveIdx"),
     ]);
 
-  const [rows, roots] = await Promise.all([
-    all(env.DB, chainsQuery(seeds)),
-    rootIdsOf(
-      files.map((file) => file.driveIdx),
-      env,
-    ),
-  ]);
+  const [rows, stored] = await batch(reader(env.DB), [chainsQuery(seeds), rootsQuery()]);
   const chains = groupChains(rows);
+  const roots = rootIds(stored, env);
 
   return new Map(
     files.map(({ id, driveIdx }) => [

@@ -10,7 +10,13 @@ import {
   type Generated,
 } from "kysely";
 
-import type { crawlPending, driveItems, driveRemovals, syncState } from "#db/schema";
+import type {
+  crawlPending,
+  driveItems,
+  driveRemovals,
+  folderPasswords,
+  syncState,
+} from "#db/schema";
 
 // db/schema.ts stays the source of truth because Void generates the migrations from it. A column
 // the insert model makes optional has a default or allows null, so an insert may omit it.
@@ -28,6 +34,10 @@ export type Database = {
   driveRemovals: Columns<typeof driveRemovals>;
   crawlPending: Columns<typeof crawlPending>;
   syncState: Columns<typeof syncState>;
+  folderPasswords: Columns<typeof folderPasswords>;
+  // The FTS5 index of `drive_items.name`, which drizzle cannot declare. Its rowid is
+  // `drive_items.seq`; the migration that creates it keeps it current with triggers.
+  driveItemsFts: { rowid: number; name: string };
 };
 
 class CamelCase extends CamelCasePlugin {
@@ -48,7 +58,16 @@ export const db = new Kysely<Database>({
   plugins: [camelCase],
 });
 
-function prepare(d1: D1Database, query: Compilable): D1PreparedStatement {
+type D1 = D1Database | D1DatabaseSession;
+
+// A page or a search reads through this session, so D1 may answer from the nearest read replica.
+// Such a read may trail the primary by a moment, which the index tolerates: the crawl and the
+// change feed already make it trail Drive.
+export function reader(d1: D1Database): D1DatabaseSession {
+  return d1.withSession("first-unconstrained");
+}
+
+function prepare(d1: D1, query: Compilable): D1PreparedStatement {
   const { sql, parameters } = query.compile();
 
   return d1.prepare(sql).bind(...parameters);
@@ -56,7 +75,7 @@ function prepare(d1: D1Database, query: Compilable): D1PreparedStatement {
 
 type Rows<Q> = Q extends Compilable<infer O> ? O[] : never;
 
-export async function all<O>(d1: D1Database, query: Compilable<O>): Promise<O[]> {
+export async function all<O>(d1: D1, query: Compilable<O>): Promise<O[]> {
   const { results } = await prepare(d1, query).all<Record<string, unknown>>();
 
   return results.map(camelCase.row) as O[];
@@ -64,7 +83,7 @@ export async function all<O>(d1: D1Database, query: Compilable<O>): Promise<O[]>
 
 // Runs the queries in one round trip and one transaction.
 export async function batch<const Q extends readonly Compilable[]>(
-  d1: D1Database,
+  d1: D1,
   queries: Q,
 ): Promise<{ -readonly [I in keyof Q]: Rows<Q[I]> }> {
   if (queries.length === 0) {

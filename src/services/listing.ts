@@ -1,9 +1,9 @@
 import { sql } from "kysely";
 import type { CloudEnv } from "void";
 
-import { getDrive } from "#src/config";
-import { batch, db } from "#src/db";
-import { FOLDER_MIME, getRootId, PASSWORD_FILE } from "#src/integrations/google-drive";
+import { getDrive, realRootId } from "#src/config";
+import { batch, db, reader } from "#src/db";
+import { FOLDER_MIME, PASSWORD_FILE } from "#src/integrations/google-drive";
 import { parseUrlName, withUrlNames } from "#src/url-names";
 
 export type ListedFile = {
@@ -32,6 +32,8 @@ export type PathRead =
       status: "found";
       // Starts with the root as configured, which is the ID a folder password is stored under.
       ids: string[];
+      // The IDs of `ids` that hold a folder password.
+      protectedIds: string[];
       // The ID whose children the index holds: a shortcut's target, not the shortcut.
       finalId: string;
       // The last segment's file, null for the root.
@@ -46,8 +48,14 @@ export type PathRead =
 // segment names it. A shortcut continues in its target. The walk stops at the first segment that
 // names nothing, so it holds a row per segment only when the whole path resolves. The root row
 // sits at position -1.
-function walk(driveIdx: number, rootId: string, segments: string[]) {
+//
+// The `root` alias of a My Drive starts from the ID the crawl stored, read in the same statement.
+function walk(driveIdx: number, configuredRoot: string, segments: string[]) {
   const parsed = JSON.stringify(segments.map(parseUrlName));
+  const root =
+    configuredRoot === "root"
+      ? db.selectFrom("syncState").select("rootId").where("driveIdx", "=", driveIdx)
+      : sql<string>`${configuredRoot}`;
 
   return db
     .with("segs", (qb) =>
@@ -63,7 +71,7 @@ function walk(driveIdx: number, rootId: string, segments: string[]) {
       qb
         .selectNoFrom([
           sql<number>`-1`.as("pos"),
-          sql.val(rootId).as("target"),
+          root.as("target"),
           sql<string | null>`null`.as("item"),
         ])
         .unionAll((eb) =>
@@ -118,9 +126,10 @@ function toItem(row: ItemRow): Item {
   };
 }
 
-// Pages read a drive only through the index and never ask Google. The crawled check, the walk and
-// the listing go to D1 in one batch, so a page costs one round trip at any depth. A drive counts as
-// crawled once its crawl has read every folder and its real root ID is stored.
+// Pages read a drive only through the index and never ask Google. The crawl state, the walk, the
+// passwords on the path and the listing go to D1 in one batch, so a page costs one round trip at
+// any depth. A drive counts as crawled once its crawl has read every folder and its real root ID is
+// stored.
 //
 // The whole folder is listed because a name is shared only in relation to every other file of the
 // folder.
@@ -133,12 +142,24 @@ export async function readPath(
   const drive = getDrive(driveIdx, env);
   if (!drive) return { status: "not-found" };
 
-  const rootId = await getRootId(driveIdx, drive.rootId, env);
-  if (!rootId) return { status: "not-crawled" };
+  const steps = walk(driveIdx, drive.rootId, segments);
 
-  const steps = walk(driveIdx, rootId, segments);
+  const crawl = db
+    .selectFrom("syncState")
+    .select(["crawledAt", "rootId"])
+    .where("driveIdx", "=", driveIdx);
 
-  const crawled = db.selectFrom("syncState").select("crawledAt").where("driveIdx", "=", driveIdx);
+  // The walk may stop early; the caller then answers not found, so extra rows do no harm.
+  const passwords = steps
+    .selectFrom("folderPasswords")
+    .select("folderId")
+    .where("driveIdx", "=", driveIdx)
+    .where((eb) =>
+      eb.or([
+        eb("folderId", "=", drive.rootId),
+        eb("folderId", "in", eb.selectFrom("walk").select("target").where("pos", ">=", 0)),
+      ]),
+    );
 
   const path = steps
     .selectFrom("walk as w")
@@ -169,17 +190,19 @@ export async function readPath(
     .orderBy("modifiedTime", "desc")
     .orderBy("id");
 
-  const [[state], rows, children] = list
-    ? await batch(env.DB, [crawled, path, listing])
-    : [...(await batch(env.DB, [crawled, path])), null];
+  const [[state], rows, locked, children] = list
+    ? await batch(reader(env.DB), [crawl, path, passwords, listing])
+    : [...(await batch(reader(env.DB), [crawl, path, passwords])), null];
 
-  if (!state?.crawledAt) return { status: "not-crawled" };
+  const rootId = realRootId(drive, state?.rootId);
+  if (!state?.crawledAt || !rootId) return { status: "not-crawled" };
   if (rows.length !== segments.length) return { status: "not-found" };
 
   const last = rows.at(-1);
   return {
     status: "found",
     ids: [drive.rootId, ...rows.map((row) => row.target)],
+    protectedIds: locked.map((row) => row.folderId),
     finalId: last?.target ?? rootId,
     item: last ? toItem(last as ItemRow) : null,
     listing: children ? withUrlNames(children.map(toItem)) : null,

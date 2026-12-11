@@ -8,7 +8,15 @@ import crawl from "./crawl";
 
 const sendCrawl = vi.hoisted(() => vi.fn());
 
-vi.mock("void/queues", () => ({ queues: { crawl: { send: sendCrawl } } }));
+vi.mock("void/queues", () => ({
+  queues: {
+    crawl: {
+      sendBatch: (batch: { body: unknown }[]) => {
+        for (const { body } of batch) sendCrawl(body);
+      },
+    },
+  },
+}));
 
 type Env = Parameters<typeof runIncrementalSync>[1];
 

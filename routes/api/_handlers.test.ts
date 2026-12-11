@@ -3,8 +3,9 @@ import { Hono } from "hono";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
 
-import { signStreamToken } from "#src/services/crypto";
+import { hashPassword, signStreamToken, verifyUnlockCookie } from "#src/services/crypto";
 import { bindings } from "#src/test-support/platform";
+import { insertRows } from "#src/test-support/tables";
 
 const STREAM_SECRET = "test-stream-secret";
 const UNLOCK_SECRET = "test-unlock-secret";
@@ -25,7 +26,9 @@ const WEBHOOK_SECRET = "test-webhook-secret";
 function request(path: string, init?: RequestInit, webhookSecret?: string) {
   const env = {
     DRIVES: JSON.stringify([drive, drive]),
+    DB: bindings().DB,
     KV: bindings().KV,
+    UNLOCK_LIMITER: bindings().UNLOCK_LIMITER,
     STREAM_SECRET,
     UNLOCK_SECRET,
     WEBHOOK_SECRET: webhookSecret,
@@ -173,5 +176,40 @@ describe("POST /api/unlock", () => {
     const response = await unlock(body);
 
     expect(response.status).toBe(400);
+  });
+
+  function attempt(visitor: string, folderId: string, password: string) {
+    return request("/api/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "cf-connecting-ip": visitor },
+      body: JSON.stringify({ driveIdx: 0, folderId, password }),
+    });
+  }
+
+  it("sets the unlock cookie for the stored password and refuses another", async () => {
+    await insertRows(bindings().DB, "folderPasswords", {
+      driveIdx: 0,
+      folderId: "locked",
+      hash: await hashPassword("secret", "salt"),
+    });
+
+    const wrong = await attempt("198.51.100.1", "locked", "guess");
+    const right = await attempt("198.51.100.1", "locked", "secret");
+
+    expect(wrong.status).toBe(401);
+    expect(right.status).toBe(200);
+    const cookie = decodeURIComponent(
+      /drive_unlock=([^;]+)/.exec(right.headers.get("Set-Cookie")!)![1],
+    );
+    expect((await verifyUnlockCookie(cookie, UNLOCK_SECRET))?.u).toEqual([{ d: 0, f: "locked" }]);
+  });
+
+  it("answers 429 after ten attempts on one folder from one visitor, and only to that visitor", async () => {
+    const statuses = [];
+    for (let i = 0; i < 11; i++) statuses.push((await attempt("198.51.100.2", "f", "p")).status);
+
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(404));
+    expect(statuses[10]).toBe(429);
+    expect((await attempt("198.51.100.3", "f", "p")).status).toBe(404);
   });
 });

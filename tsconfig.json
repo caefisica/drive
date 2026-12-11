@@ -1,6 +1,6 @@
 {
   "extends": "./.void/tsconfig.json",
-  "files": ["./.void/db.d.ts", "./.void/env.d.ts"],
+  "files": ["./.void/db.d.ts", "./.void/env.d.ts", "./.void/bindings.d.ts"],
   "compilerOptions": {
     "types": ["void/env"],
     "module": "preserve",

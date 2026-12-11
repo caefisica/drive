@@ -7,32 +7,32 @@ unlocks that folder for 24 hours.
 ## Set a password
 
 [scripts/set-password.ts](../scripts/set-password.ts) hashes a password with
-PBKDF2 and stores the hash in KV. It reads `DRIVES` from `.env`, which Bun
-loads, and exits when the drive is not in it. The logic is in
-[scripts/store-password.ts](../scripts/store-password.ts).
+PBKDF2 and stores the hash in the `folder_passwords` table of D1. It reads
+`DRIVES` from `.env`, which Bun loads, and exits when the drive is not in it.
+The logic is in [scripts/store-password.ts](../scripts/store-password.ts).
 
-Set a password on a deployed app with `--remote` and the id of the production
-`KV` namespace. The id is `resolved.kv_namespaces[0].id` in
-[void.lock.json](../void.lock.json). The script runs `wrangler kv key put` for
-you, so Wrangler must be signed in to the Cloudflare account:
+Set a password on a deployed app with `--remote`. The script runs
+`wrangler d1 execute --remote` on the database that
+[void.lock.json](../void.lock.json) names, so Wrangler must be signed in to the
+Cloudflare account, or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must
+be set:
 
 ```sh
-bun scripts/set-password.ts --drive 0 --password secret123 --remote --namespace-id <id>
-bun scripts/set-password.ts --drive 0 --folder-id 1BxiMVs0XRA5nFMdKvBd --password secret123 --remote --namespace-id <id>
+bun scripts/set-password.ts --drive 0 --password secret123 --remote
+bun scripts/set-password.ts --drive 0 --folder-id 1BxiMVs0XRA5nFMdKvBd --password secret123 --remote
 ```
 
-Without `--remote` the script writes a local KV directory, `.void` unless
-`--persist-to` names another. It writes to the namespace id in
-[void.lock.json](../void.lock.json), the one `bun run dev` serves, or to `local`
-when the lockfile holds no namespace:
+Without `--remote` the script writes the local database that `bun run dev`
+serves, under `.void` unless `--persist-to` names another directory. Run
+`bun run dev` once first, so the local database has its tables:
 
 ```sh
 bun scripts/set-password.ts --drive 0 --password secret123
 ```
 
 ```text
-KV key:  passwd:0:root
-Stored in local KV.
+Folder:  0:root
+Stored in the local database.
 ```
 
 The script exits without writing on any argument it does not know, on a flag
@@ -43,20 +43,20 @@ given twice, and on a flag without a value.
   without writing when it is missing or malformed.
 - `--folder-id` is the Google Drive folder ID. It defaults to the drive's
   `rootId`, so without it the password locks the whole drive.
-- `--persist-to` is the local KV directory. It defaults to `.void` and cannot be
-  combined with `--remote`.
-- `--namespace-id` needs `--remote`. Without it the script would write the local
-  KV and ignore the namespace, so it exits instead.
+- `--persist-to` is the local state directory. It defaults to `.void` and cannot
+  be combined with `--remote`.
 
-The key is `passwd:<drive index>:<folder ID>`. The app matches the key against
-the IDs of every folder on the requested path, starting at the drive's `rootId`.
-A password on a folder therefore covers everything below it. A My Drive root
-configured as `root` uses the key `passwd:<drive index>:root`.
+The row is keyed by drive index and folder ID. Setting a password again on the
+same folder replaces its hash. The app matches the rows against the IDs of every
+folder on the requested path, starting at the drive's `rootId`. A password on a
+folder therefore covers everything below it. A My Drive root configured as
+`root` is stored under the folder ID `root`.
 
-Delete the key to remove the password:
+Delete the row to remove the password:
 
 ```sh
-bunx wrangler kv key delete --namespace-id <id> --remote "passwd:0:root"
+bunx wrangler d1 execute drive-db --remote \
+  --command "DELETE FROM folder_passwords WHERE drive_idx = 0 AND folder_id = 'root'"
 ```
 
 ## Unlock
@@ -77,6 +77,7 @@ root of drive 0 is locked. The form posts to `POST /api/unlock`
 | 400    | The body is not JSON, or a field is missing or empty, or the wrong type. |
 | 401    | Wrong password.                                                          |
 | 404    | No password is set for that folder.                                      |
+| 429    | More than 10 attempts in a minute from one IP on that folder.            |
 
 The cookie is signed with `UNLOCK_SECRET`, is `HttpOnly` and `SameSite=Lax`, and
 lists every folder the visitor has unlocked. It expires 24 hours after the
@@ -86,11 +87,12 @@ latest unlock, and that expiry covers every folder it lists. Rotating
 ## Search
 
 [Search](browsing.md#search) leaves out everything below a folder the visitor
-has not unlocked, using the folder's `passwd:` key in KV and the cookie. The
-locked folder's own name still appears. A drive whose root is locked returns no
+has not unlocked, using the folder's password row and the cookie. The locked
+folder's own name still appears. A drive whose root is locked returns no
 results. Unlocking a folder brings its contents back into the visitor's results.
 
 ## Signed links
 
-Stream and export links are signed with `STREAM_SECRET` and expire after one
-hour. A link issued after unlocking works for that hour without the cookie.
+Stream and export links are signed with `STREAM_SECRET` and expire at the end of
+the next whole hour, so a link lives between one and two hours. A link issued
+after unlocking works until then without the cookie.

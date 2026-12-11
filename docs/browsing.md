@@ -47,22 +47,25 @@ The viewer follows the file's MIME type.
 | Google Docs, Sheets, Slides, Drawings                 | An export button: `.docx`, `.xlsx`, `.pptx`, `.svg`.           |
 | anything else                                         | The file name and a download button.                           |
 
-Stream and export links expire after one hour. See
+Stream and export links expire at the end of the next whole hour. See
 [Folder passwords](folder-passwords.md#signed-links).
 
 ## Search
 
-The search box in the page header calls `GET /api/search?q=<text>`. It returns
-an HTML page of links.
+The search box in the page header opens `/search?q=<text>`, a page that lists
+the results as links. `GET /api/search?q=<text>` returns the same results as
+JSON, `{"hits": [{"id", "driveIdx", "name", "url"}]}`.
 
-- It matches file and folder names that contain the text, ignoring ASCII case.
+- It matches file and folder names that contain the text, ignoring case and
+  accents.
+- The text needs at least three characters. A shorter one gets a message on the
+  page and a 400 from the API.
 - It searches the index in D1, so a file shows up after [sync](sync.md) has seen
   it.
-- It returns at most 50 results, in no set order.
+- It returns at most 50 results, sorted by name.
 - `d=<drive index>` limits it to one drive. A `d` that is not a plain
   non-negative integer answers 400.
 - A file named `.password` never appears.
-- Without `q` it answers 400.
 - A result links to the file through every folder name on the way, in the
   suffixed form of [duplicate names](#duplicate-names).
 - Locked folders hide their contents. See

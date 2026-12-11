@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { FOLDER_MIME, resolveFolderId } from "#src/integrations/google-drive";
+import { all, db } from "#src/db";
+import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { FakeDrive, file, folder, type FakeFile } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows } from "#src/test-support/tables";
@@ -86,17 +87,15 @@ describe("readPath before the crawl", () => {
       name: "a.txt",
       mimeType: "text/plain",
     });
-    await myDrive.KV.delete("rootid:0");
 
     expect(await readPath(0, [], myDrive, { list: true })).toEqual({ status: "not-crawled" });
 
-    expect(await resolveFolderId(0, "root", myDrive)).toBe(ROOT);
+    await all(myDrive.DB, db.updateTable("syncState").set({ rootId: ROOT }));
     expect(await readPath(0, ["a.txt"], myDrive, { list: false })).toMatchObject({
       ids: ["root", "a"],
       finalId: "a",
     });
-
-    await myDrive.KV.delete("rootid:0");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -322,6 +321,7 @@ describe("readPath resolution", () => {
       finalId: "N",
       item: { id: "N", name: "notes.md", mimeType: "text/plain", size: 5, modifiedTime: undefined },
       listing: null,
+      protectedIds: [],
     });
   });
 

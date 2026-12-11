@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { verifyPassword } from "../src/services/crypto";
-import { readDevKv } from "./test-support";
+import { migrateLocalD1, storedPasswords } from "./test-support";
 
 const drives = JSON.stringify([{ name: "my", kind: "my_drive", rootId: "root" }]);
 
@@ -27,15 +27,17 @@ function run(...args: string[]) {
 }
 
 describe("set-password CLI", () => {
-  // The script and the read-back each start Wrangler, which takes several seconds.
+  // The migration, the script and the read-back each start Wrangler, which takes seconds.
   it("stores the password and prints where", { timeout: 120_000 }, async () => {
+    migrateLocalD1(persistDir);
+
     const result = run("--drive", "0", "--password", "secret", "--persist-to", persistDir);
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe("KV key:  passwd:0:root\nStored in local KV.\n");
+    expect(result.stdout).toBe("Folder:  0:root\nStored in the local database.\n");
 
-    const hash = await readDevKv(persistDir, "passwd:0:root");
-    expect(await verifyPassword("secret", hash!)).toBe(true);
+    const [row] = storedPasswords(persistDir);
+    expect(await verifyPassword("secret", row.hash)).toBe(true);
   });
 
   it("exits 1 with the reason when the drive is not configured", () => {

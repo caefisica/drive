@@ -42,7 +42,7 @@ function onThemeChange() {
 function onSearch(e: Event) {
   e.preventDefault();
   const q = searchQuery.value.trim();
-  if (q) window.location.href = `/api/search?q=${encodeURIComponent(q)}`;
+  if (q) window.location.href = `/search?q=${encodeURIComponent(q)}`;
 }
 </script>
 

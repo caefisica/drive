@@ -1,11 +1,11 @@
 import { optionsFromArgs, storePassword } from "./store-password";
 
 try {
-  const { key, location } = await storePassword(
+  const { driveIdx, folderId, location } = await storePassword(
     optionsFromArgs(process.argv.slice(2), process.env.DRIVES),
   );
 
-  console.log(`KV key:  ${key}`);
+  console.log(`Folder:  ${driveIdx}:${folderId}`);
   console.log(`Stored in ${location}.`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
