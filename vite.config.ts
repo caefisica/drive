@@ -21,6 +21,7 @@ const bindingTests = [
   "src/loaders.test.ts",
   "src/services/drive-sync.test.ts",
   "src/services/listing.test.ts",
+  "src/services/read-cost.test.ts",
 ];
 
 export default defineConfig({

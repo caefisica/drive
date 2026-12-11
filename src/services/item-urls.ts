@@ -2,7 +2,7 @@ import { sql, type SelectQueryBuilder } from "kysely";
 import type { CloudEnv } from "void";
 
 import { getDrive, realRootId } from "#src/config";
-import { batch, db, reader } from "#src/db";
+import { db } from "#src/db";
 import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { idUrlName, urlPath } from "#src/url-names";
 
@@ -111,32 +111,4 @@ export function chainUrl(driveIdx: number, chain: ChainRow[] | undefined, root: 
   const names = chain.map((row) => idUrlName(row.name, row.id)).reverse();
 
   return urlPath(driveIdx, names, chain[0].mimeType === FOLDER_MIME);
-}
-
-// The URL of each file, keyed by file ID.
-export async function itemUrls(
-  files: Seed[],
-  env: CloudEnv["Bindings"],
-): Promise<Map<string, string>> {
-  if (files.length === 0) {
-    return new Map();
-  }
-
-  const seeds = db
-    .selectFrom(sql<{ value: string }>`json_each(${JSON.stringify(files)})`.as("j"))
-    .select([
-      sql<string>`json_extract(j.value, '$.id')`.as("id"),
-      sql<number>`json_extract(j.value, '$.driveIdx')`.as("driveIdx"),
-    ]);
-
-  const [rows, stored] = await batch(reader(env.DB), [chainsQuery(seeds), rootsQuery()]);
-  const chains = groupChains(rows);
-  const roots = rootIds(stored, env);
-
-  return new Map(
-    files.map(({ id, driveIdx }) => [
-      id,
-      chainUrl(driveIdx, chains.get(chainKey(driveIdx, id)), roots.get(driveIdx) ?? null),
-    ]),
-  );
 }

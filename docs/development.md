@@ -48,6 +48,10 @@ or the in-memory [fake Drive](../src/test-support/fake-drive.ts).
 [src/index-urls.test.ts](../src/index-urls.test.ts) runs the crawl consumer, the
 cron, the webhook, the page loaders and search together against the fake Drive,
 with the writers interleaved.
+[src/services/read-cost.test.ts](../src/services/read-cost.test.ts) counts the
+rows D1 reports read for each hot request. A query that scans the drive fails
+it. A new test file that needs D1 or KV goes in the `bindingTests` list of
+[vite.config.ts](../vite.config.ts).
 [scripts/set-password.test.ts](../scripts/set-password.test.ts) runs the script
 itself, so `bun` must be on the `PATH`. The script tests apply the migrations to
 a local D1 database in a temporary directory through `wrangler d1 execute`,

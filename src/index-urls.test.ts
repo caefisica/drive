@@ -6,7 +6,7 @@ import cron from "../crons/sync";
 import crawl from "../queues/crawl";
 import { all, db } from "#src/db";
 import { readPath } from "#src/services/listing";
-import { itemUrls } from "#src/services/item-urls";
+import { itemUrls } from "#src/test-support/item-urls";
 import { runIncrementalSync } from "#src/services/drive-sync";
 import { FakeDrive, file, folder } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
