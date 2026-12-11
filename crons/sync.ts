@@ -1,7 +1,7 @@
 import { defineScheduled } from "void";
 
-import { getDrives } from "../src/config";
-import { syncDrive } from "../src/services/drive-sync";
+import { getDrives } from "#src/config";
+import { syncDrive } from "#src/services/drive-sync";
 
 export const cron = "*/15 * * * *";
 

@@ -1,82 +1,145 @@
+import { sql, type SelectQueryBuilder } from "kysely";
 import type { CloudEnv } from "void";
-import { sql } from "drizzle-orm";
-import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { getDrive } from "../config";
-import { FOLDER_MIME, getRootId } from "../integrations/google-drive";
-import { idUrlName, urlPath } from "../url-names";
+import { getDrive } from "#src/config";
+import { all, db } from "#src/db";
+import { FOLDER_MIME, getRootId } from "#src/integrations/google-drive";
+import { idUrlName, urlPath } from "#src/url-names";
 
 // Drive nests folders far less deeply. The bound keeps a parent cycle in the index from looping.
 const MAX_DEPTH = 100;
 
-type ChainRow = {
+export type Seed = { id: string; driveIdx: number };
+
+// A row of a file's chain: the file itself at depth 0, then each parent up to the top of the index.
+export type ChainRow = Seed & {
   origin: string;
-  id: string;
   parentId: string | null;
   name: string;
   mimeType: string;
-  driveIdx: number;
 };
 
-// A file whose chain does not reach the root, or whose root ID cannot be resolved, links to the
-// drive itself.
+// The seeds may read from a table function or a CTE of their own, which the database type lacks.
+// oxlint-disable-next-line typescript/no-explicit-any
+type SeedQuery = SelectQueryBuilder<any, any, Seed>;
+
+// Reads the chain of every file the seed query selects, ordered by file and depth.
+export function chainsQuery(seeds: SeedQuery) {
+  return db
+    .with("seeds", () => seeds)
+    .withRecursive("chain(origin, depth, id, parentId, name, mimeType, driveIdx)", (qb) =>
+      qb
+        .selectFrom("seeds as s")
+        .innerJoin("driveItems as i", (join) =>
+          join.onRef("i.driveIdx", "=", "s.driveIdx").onRef("i.id", "=", "s.id"),
+        )
+        .select([
+          "i.id as origin",
+          sql<number>`0`.as("depth"),
+          "i.id",
+          "i.parentId",
+          "i.name",
+          "i.mimeType",
+          "i.driveIdx",
+        ])
+        .unionAll((eb) =>
+          eb
+            .selectFrom("chain as c")
+            .innerJoin("driveItems as p", (join) =>
+              join.onRef("p.driveIdx", "=", "c.driveIdx").onRef("p.id", "=", "c.parentId"),
+            )
+            .where("c.depth", "<", MAX_DEPTH)
+            .select([
+              "c.origin",
+              (c) => c("c.depth", "+", 1).as("depth"),
+              "p.id",
+              "p.parentId",
+              "p.name",
+              "p.mimeType",
+              "p.driveIdx",
+            ]),
+        ),
+    )
+    .selectFrom("chain")
+    .select(["origin", "id", "parentId", "name", "mimeType", "driveIdx"])
+    .orderBy("driveIdx")
+    .orderBy("origin")
+    .orderBy("depth")
+    .$castTo<ChainRow>();
+}
+
+// The ID Drive reports as the parent of each drive's top-level files. Search never asks Google:
+// without a stored root ID the links of that drive point at the drive.
+export async function rootIdsOf(
+  driveIdxs: number[],
+  env: CloudEnv["Bindings"],
+): Promise<Map<number, string | null>> {
+  const unique = [...new Set(driveIdxs)];
+  const ids = await Promise.all(
+    unique.map((idx) => {
+      const drive = getDrive(idx, env);
+      return drive ? getRootId(idx, drive.rootId, env) : Promise.resolve(null);
+    }),
+  );
+
+  return new Map(unique.map((idx, i) => [idx, ids[i]]));
+}
+
+// Groups chain rows by the file they start from, keyed by `chainKey`.
+export function groupChains(rows: ChainRow[]): Map<string, ChainRow[]> {
+  return Map.groupBy(rows, (row) => chainKey(row.driveIdx, row.origin));
+}
+
+// File IDs are unique only within a drive.
+export function chainKey(driveIdx: number, id: string): string {
+  return `${driveIdx}:${id}`;
+}
+
+// A file whose chain does not reach the root, or whose root ID is unknown, links to the drive
+// itself.
 //
 // Whether a name is shared depends on every file of its folder, and the index may lack a twin that
 // Drive holds. A plain name chosen from the index would then 404 where the folder is listed live.
 // Every segment therefore carries its file ID, which resolves whatever the siblings are.
+export function chainUrl(driveIdx: number, chain: ChainRow[] | undefined, root: string | null) {
+  if (!chain || !root || chain.at(-1)?.parentId !== root) {
+    return urlPath(driveIdx, [], true);
+  }
+
+  const names = chain.map((row) => idUrlName(row.name, row.id)).reverse();
+
+  return urlPath(driveIdx, names, chain[0].mimeType === FOLDER_MIME);
+}
+
+// The URL of each file, keyed by file ID.
 export async function itemUrls(
-  db: Pick<DrizzleD1Database, "all">,
-  files: Array<{ id: string; driveIdx: number }>,
+  files: Seed[],
   env: CloudEnv["Bindings"],
 ): Promise<Map<string, string>> {
-  const urls = new Map<string, string>();
-
   if (files.length === 0) {
-    return urls;
+    return new Map();
   }
 
-  const rows = await db.all<ChainRow>(sql`
-    with recursive chain(origin, depth, id, parent_id, name, mime_type, drive_idx) as (
-      select i.id, 0, i.id, i.parent_id, i.name, i.mime_type, i.drive_idx
-      from json_each(${JSON.stringify(files)}) j
-      join drive_items i
-        on i.drive_idx = json_extract(j.value, '$.driveIdx') and i.id = json_extract(j.value, '$.id')
-      union all
-      select c.origin, c.depth + 1, p.id, p.parent_id, p.name, p.mime_type, p.drive_idx
-      from chain c
-      join drive_items p on p.drive_idx = c.drive_idx and p.id = c.parent_id
-      where c.depth < ${MAX_DEPTH}
-    )
-    select origin, id, parent_id as parentId, name, mime_type as mimeType, drive_idx as driveIdx
-    from chain
-    order by origin, depth
-  `);
+  const seeds = db
+    .selectFrom(sql<{ value: string }>`json_each(${JSON.stringify(files)})`.as("j"))
+    .select([
+      sql<string>`json_extract(j.value, '$.id')`.as("id"),
+      sql<number>`json_extract(j.value, '$.driveIdx')`.as("driveIdx"),
+    ]);
 
-  const chains = Map.groupBy(rows, (row) => row.origin);
-  const rootIds = new Map<number, string | null>();
+  const [rows, roots] = await Promise.all([
+    all(env.DB, chainsQuery(seeds)),
+    rootIdsOf(
+      files.map((file) => file.driveIdx),
+      env,
+    ),
+  ]);
+  const chains = groupChains(rows);
 
-  for (const { driveIdx } of files) {
-    if (rootIds.has(driveIdx)) continue;
-
-    const drive = getDrive(driveIdx, env);
-
-    // Search never asks Google. Without a stored root ID the links of that drive point at the drive.
-    rootIds.set(driveIdx, drive ? await getRootId(driveIdx, drive.rootId, env) : null);
-  }
-
-  for (const { id, driveIdx } of files) {
-    const chain = chains.get(id);
-    const root = rootIds.get(driveIdx);
-
-    if (!chain || !root || chain.at(-1)?.parentId !== root) {
-      urls.set(id, urlPath(driveIdx, [], true));
-      continue;
-    }
-
-    const names = chain.map((row) => idUrlName(row.name, row.id)).reverse();
-
-    urls.set(id, urlPath(driveIdx, names, chain[0].mimeType === FOLDER_MIME));
-  }
-
-  return urls;
+  return new Map(
+    files.map(({ id, driveIdx }) => [
+      id,
+      chainUrl(driveIdx, chains.get(chainKey(driveIdx, id)), roots.get(driveIdx) ?? null),
+    ]),
+  );
 }

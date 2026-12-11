@@ -1,11 +1,10 @@
+import { sql } from "kysely";
 import type { CloudEnv } from "void";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 
-import { driveItems, syncState } from "../../db/schema";
-import { getDrive } from "../config";
-import { FOLDER_MIME, getRootId, PASSWORD_FILE } from "../integrations/google-drive";
-import { parseUrlName, withUrlNames } from "../url-names";
+import { getDrive } from "#src/config";
+import { batch, db } from "#src/db";
+import { FOLDER_MIME, getRootId, PASSWORD_FILE } from "#src/integrations/google-drive";
+import { parseUrlName, withUrlNames } from "#src/url-names";
 
 export type ListedFile = {
   id: string;
@@ -18,22 +17,98 @@ export type ListedFile = {
 
 type Item = Omit<ListedFile, "urlName">;
 
-const itemColumns = {
-  id: driveItems.id,
-  name: driveItems.name,
-  mimeType: driveItems.mimeType,
-  size: driveItems.size,
-  modifiedTime: driveItems.modifiedTime,
-  shortcutTargetId: driveItems.shortcutTargetId,
-};
-
-function toItem(row: {
+type ItemRow = {
   id: string;
   name: string;
   mimeType: string;
   size: number | null;
   modifiedTime: number | null;
-}): Item {
+};
+
+export type PathRead =
+  | { status: "not-crawled" }
+  | { status: "not-found" }
+  | {
+      status: "found";
+      // Starts with the root as configured, which is the ID a folder password is stored under.
+      ids: string[];
+      // The ID whose children the index holds: a shortcut's target, not the shortcut.
+      finalId: string;
+      // The last segment's file, null for the root.
+      item: Item | null;
+      // The children of `finalId`, when the caller asked for them.
+      listing: ListedFile[] | null;
+    };
+
+// Walks the URL segments from the root, one recursion step per segment. A plain segment names a
+// file only when no sibling shares its name, and a suffixed one names the file whose ID it
+// carries: the rule `urlName` applies to a listing. Listings hide the password file, so no
+// segment names it. A shortcut continues in its target. The walk stops at the first segment that
+// names nothing, so it holds a row per segment only when the whole path resolves. The root row
+// sits at position -1.
+function walk(driveIdx: number, rootId: string, segments: string[]) {
+  const parsed = JSON.stringify(segments.map(parseUrlName));
+
+  return db
+    .with("segs", (qb) =>
+      qb
+        .selectFrom(sql<{ key: number; value: string }>`json_each(${parsed})`.as("j"))
+        .select([
+          "j.key as pos",
+          sql<string>`json_extract(j.value, '$.name')`.as("name"),
+          sql<string | null>`json_extract(j.value, '$.id')`.as("sid"),
+        ]),
+    )
+    .withRecursive("walk(pos, target, item)", (qb) =>
+      qb
+        .selectNoFrom([
+          sql<number>`-1`.as("pos"),
+          sql.val(rootId).as("target"),
+          sql<string | null>`null`.as("item"),
+        ])
+        .unionAll((eb) =>
+          eb
+            .selectFrom("walk as w")
+            .innerJoin("segs as s", (join) =>
+              join.on((on) => on("s.pos", "=", on("w.pos", "+", 1))),
+            )
+            .innerJoin("driveItems as d", (join) =>
+              join
+                .on("d.driveIdx", "=", driveIdx)
+                .onRef("d.parentId", "=", "w.target")
+                .onRef("d.name", "=", "s.name"),
+            )
+            .where("d.name", "!=", PASSWORD_FILE)
+            .where((w) =>
+              w.or([
+                w("d.id", "=", w.ref("s.sid")),
+                w.and([
+                  w("s.sid", "is", null),
+                  w(
+                    w
+                      .selectFrom("driveItems as x")
+                      .select((x) => x.fn.countAll<number>().as("n"))
+                      .where("x.driveIdx", "=", driveIdx)
+                      .whereRef("x.parentId", "=", "w.target")
+                      .whereRef("x.name", "=", "s.name"),
+                    "=",
+                    1,
+                  ),
+                ]),
+              ]),
+            )
+            .select([
+              "s.pos",
+              (s) => s.fn.coalesce("d.shortcutTargetId", "d.id").as("target"),
+              "d.id as item",
+            ]),
+        ),
+    );
+}
+
+const itemColumns = ["id", "name", "mimeType", "size", "modifiedTime"] as const;
+
+function toItem(row: ItemRow): Item {
   return {
     id: row.id,
     name: row.name,
@@ -43,22 +118,72 @@ function toItem(row: {
   };
 }
 
-// The real ID of a drive's root once its crawl has read every folder. Null before that, and while the
-// root ID the crawl stored is missing. Pages list a drive only through the index, so they ask here
-// first and never read Google.
-export async function crawledRoot(
+// Pages read a drive only through the index and never ask Google. The crawled check, the walk and
+// the listing go to D1 in one batch, so a page costs one round trip at any depth. A drive counts as
+// crawled once its crawl has read every folder and its real root ID is stored.
+//
+// The whole folder is listed because a name is shared only in relation to every other file of the
+// folder.
+export async function readPath(
   driveIdx: number,
+  segments: string[],
   env: CloudEnv["Bindings"],
-): Promise<string | null> {
+  { list }: { list: boolean },
+): Promise<PathRead> {
   const drive = getDrive(driveIdx, env);
-  if (!drive) return null;
+  if (!drive) return { status: "not-found" };
 
-  const [state] = await drizzle(env.DB)
-    .select({ crawledAt: syncState.crawledAt })
-    .from(syncState)
-    .where(eq(syncState.driveIdx, driveIdx));
+  const rootId = await getRootId(driveIdx, drive.rootId, env);
+  if (!rootId) return { status: "not-crawled" };
 
-  return state?.crawledAt ? getRootId(driveIdx, drive.rootId, env) : null;
+  const steps = walk(driveIdx, rootId, segments);
+
+  const crawled = db.selectFrom("syncState").select("crawledAt").where("driveIdx", "=", driveIdx);
+
+  const path = steps
+    .selectFrom("walk as w")
+    .leftJoin("driveItems as d", (join) =>
+      join.onRef("d.id", "=", "w.item").on("d.driveIdx", "=", driveIdx),
+    )
+    .select(["w.target", ...itemColumns.map((column) => `d.${column}` as const)])
+    .where("w.pos", ">=", 0)
+    .orderBy("w.pos")
+    .$narrowType<{ target: string }>();
+
+  // A walk that stopped early has no row for the last segment, so its listing is empty. Folders
+  // come first, then names without regard to case, then the newest file.
+  const listing = steps
+    .selectFrom("driveItems")
+    .select(itemColumns)
+    .where("driveIdx", "=", driveIdx)
+    .where("parentId", "=", (eb) =>
+      eb
+        .selectFrom("walk")
+        .select("target")
+        .where("pos", "=", segments.length - 1),
+    )
+    .where("name", "!=", PASSWORD_FILE)
+    .orderBy((eb) => eb("mimeType", "=", FOLDER_MIME), "desc")
+    .orderBy("name", (ob) => ob.collate("nocase"))
+    .orderBy("name")
+    .orderBy("modifiedTime", "desc")
+    .orderBy("id");
+
+  const [[state], rows, children] = list
+    ? await batch(env.DB, [crawled, path, listing])
+    : [...(await batch(env.DB, [crawled, path])), null];
+
+  if (!state?.crawledAt) return { status: "not-crawled" };
+  if (rows.length !== segments.length) return { status: "not-found" };
+
+  const last = rows.at(-1);
+  return {
+    status: "found",
+    ids: [drive.rootId, ...rows.map((row) => row.target)],
+    finalId: last?.target ?? rootId,
+    item: last ? toItem(last as ItemRow) : null,
+    listing: children ? withUrlNames(children.map(toItem)) : null,
+  };
 }
 
 // The answer for a drive that has no finished crawl. A page loader returns it as it is: Void sends a
@@ -68,93 +193,4 @@ export function notCrawledResponse(): Response {
     { error: "not indexed yet: the drive is still being read, try again in a few minutes" },
     { status: 503, headers: { "retry-after": "300" } },
   );
-}
-
-// Home, folder pages and search name a file through the index, so a file has one URL name
-// everywhere. The whole folder is read at once because a name is shared only in relation to every
-// other file of the folder.
-export async function listFolder(
-  driveIdx: number,
-  folderId: string,
-  env: CloudEnv["Bindings"],
-): Promise<ListedFile[]> {
-  const rows = await drizzle(env.DB)
-    .select(itemColumns)
-    .from(driveItems)
-    .where(
-      and(
-        eq(driveItems.driveIdx, driveIdx),
-        eq(driveItems.parentId, folderId),
-        ne(driveItems.name, PASSWORD_FILE),
-      ),
-    )
-    .orderBy(
-      desc(sql`${driveItems.mimeType} = ${FOLDER_MIME}`),
-      sql`${driveItems.name} collate nocase`,
-      driveItems.name,
-      desc(driveItems.modifiedTime),
-      driveItems.id,
-    );
-
-  return withUrlNames(rows.map(toItem));
-}
-
-// Finds the file a URL segment names, by the rule `urlName` applies to a listing. A plain segment
-// names a file only when no sibling shares its name, and a suffixed one names the file whose ID
-// it carries. A shortcut resolves to the file it points at, so the lookup goes on in the target.
-async function resolveSegment(
-  driveIdx: number,
-  parentId: string,
-  segment: string,
-  env: CloudEnv["Bindings"],
-): Promise<{ id: string; item: Item } | null> {
-  const { name, id } = parseUrlName(segment);
-  // Listings hide the password file, so no URL names it.
-  if (name === PASSWORD_FILE) return null;
-
-  const siblings = await drizzle(env.DB)
-    .select(itemColumns)
-    .from(driveItems)
-    .where(
-      and(
-        eq(driveItems.driveIdx, driveIdx),
-        eq(driveItems.parentId, parentId),
-        eq(driveItems.name, name),
-      ),
-    );
-  const row =
-    id === null
-      ? siblings.length === 1
-        ? siblings[0]
-        : undefined
-      : siblings.find((sibling) => sibling.id === id);
-
-  return row ? { id: row.shortcutTargetId ?? row.id, item: toItem(row) } : null;
-}
-
-// `rootId` is the real root ID from `crawledRoot`. `ids` starts with the root as configured, which
-// is the ID a folder password is stored under, and `finalId` is the ID whose children the index
-// holds. `item` describes the last segment and is null for the root.
-export async function resolvePath(
-  driveIdx: number,
-  segments: string[],
-  rootId: string,
-  env: CloudEnv["Bindings"],
-): Promise<{ ids: string[]; finalId: string; item: Item | null } | null> {
-  const drive = getDrive(driveIdx, env);
-  if (!drive) return null;
-
-  const ids: string[] = [drive.rootId];
-  let finalId = rootId;
-  let item: Item | null = null;
-
-  for (const segment of segments) {
-    const next = await resolveSegment(driveIdx, finalId, segment, env);
-    if (!next) return null;
-    ids.push(next.id);
-    finalId = next.id;
-    item = next.item;
-  }
-
-  return { ids, finalId, item };
 }

@@ -2,11 +2,9 @@ import { Hono, type Context } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
 
-import { drizzle } from "drizzle-orm/d1";
-
-import { driveItems, syncState } from "../db/schema";
-import { signUnlockCookie } from "./services/crypto";
-import { bindings } from "./test-support/platform";
+import { signUnlockCookie } from "#src/services/crypto";
+import { bindings } from "#src/test-support/platform";
+import { clearTables, insertRows } from "#src/test-support/tables";
 
 vi.mock("void/queues", () => ({ queues: { crawl: { send: vi.fn() } } }));
 
@@ -36,7 +34,10 @@ const FOLDER = "application/vnd.google-apps.folder";
 const ROOT = "0AMineRoot";
 
 // The index as a finished crawl leaves it, for the drive at index 0.
-const children: Record<string, Array<{ id: string; name: string; mimeType: string }>> = {
+const children: Record<
+  string,
+  Array<{ id: string; name: string; mimeType: string; size?: number }>
+> = {
   [ROOT]: [
     { id: "docs", name: "docs", mimeType: FOLDER },
     { id: "vault", name: "vault", mimeType: FOLDER },
@@ -47,7 +48,13 @@ const children: Record<string, Array<{ id: string; name: string; mimeType: strin
     { id: "survey", name: "survey", mimeType: "application/vnd.google-apps.form" },
     { id: "secret", name: ".password", mimeType: "text/plain" },
   ],
+  code: [
+    { id: "script", name: "main.py", mimeType: "text/x-python", size: 7 },
+    { id: "guide", name: "guide.md", mimeType: "text/markdown", size: 7 },
+    { id: "dump", name: "dump.sql", mimeType: "text/plain", size: 2_000_000 },
+  ],
 };
+children[ROOT].push({ id: "code", name: "code", mimeType: FOLDER });
 
 let kv: KVNamespace;
 let d1: D1Database;
@@ -65,24 +72,22 @@ function stubGoogle() {
         return Response.json({ access_token: "access", expires_in: 3600 });
       }
 
-      return new Response("hello");
+      return new Response("# hello");
     }),
   );
 }
 
 async function seedIndex({ crawled }: { crawled: boolean }) {
-  const db = drizzle(d1);
-
-  await db
-    .insert(driveItems)
-    .values(
-      Object.entries(children).flatMap(([parentId, items]) =>
-        items.map((item) => ({ ...item, mimeType: item.mimeType, driveIdx: 0, parentId })),
-      ),
-    );
+  await insertRows(
+    d1,
+    "driveItems",
+    Object.entries(children).flatMap(([parentId, items]) =>
+      items.map((item) => ({ ...item, driveIdx: 0, parentId })),
+    ),
+  );
 
   if (crawled) {
-    await db.insert(syncState).values({ driveIdx: 0, crawledAt: 1 });
+    await insertRows(d1, "syncState", { driveIdx: 0, crawledAt: 1 });
     await kv.put("rootid:0", ROOT);
   }
 }
@@ -176,8 +181,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await drizzle(d1).delete(driveItems);
-  await drizzle(d1).delete(syncState);
+  await clearTables(d1, "driveItems", "syncState");
 
   for (const { name } of (await kv.list()).keys) {
     await kv.delete(name);
@@ -268,7 +272,7 @@ describe("page loaders", () => {
   );
 
   it.each([
-    { page: "the home page", app: () => indexApp, path: "/", names: ["docs", "vault"] },
+    { page: "the home page", app: () => indexApp, path: "/", names: ["code", "docs", "vault"] },
     {
       page: "a folder page",
       app: () => pathApp,
@@ -290,7 +294,7 @@ describe("page loaders", () => {
     { page: "the home page", app: () => indexApp, path: "/" },
     { page: "a folder page", app: () => pathApp, path: "/0/docs/" },
   ])("answer 503 on $page while the drive has no finished crawl", async (c) => {
-    await drizzle(d1).delete(syncState);
+    await clearTables(d1, "syncState");
 
     const response = await render(c.app(), c.path);
 
@@ -308,5 +312,21 @@ describe("page loaders", () => {
     expect(doc).toMatchObject({ type: "file", exportExt: ".docx" });
     expect(doc.exportUrl).toMatch(/^\/api\/export\/notes\?d=0&t=/);
     expect(form).toMatchObject({ type: "file", exportUrl: null, exportExt: "" });
+  });
+
+  it("highlight a code file and render a Markdown file", async () => {
+    const code = await (await render(pathApp, "/0/code/main.py")).json<Record<string, string>>();
+    const guide = await (await render(pathApp, "/0/code/guide.md")).json<Record<string, string>>();
+
+    expect(code.renderedHtml).toContain('class="shiki github-dark"');
+    expect(code.renderedHtml).toContain("# hello");
+    expect(guide.renderedHtml).toContain("<h1>hello</h1>");
+  });
+
+  it("skip the preview of a file over the size cap, without fetching it", async () => {
+    const dump = await (await render(pathApp, "/0/code/dump.sql")).json<Record<string, unknown>>();
+
+    expect(dump).toMatchObject({ type: "file", renderedHtml: null });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

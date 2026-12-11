@@ -1,5 +1,10 @@
 {
   "type": "module",
+  "imports": {
+    "#src/*.vue": "./src/*.vue",
+    "#src/*": "./src/*.ts",
+    "#db/*": "./db/*.ts"
+  },
   "scripts": {
     "postinstall": "vp config",
     "build": "vp build",
@@ -20,6 +25,7 @@
   "dependencies": {
     "@void/vue": "^1.8.0",
     "drizzle-orm": "^0.45.4",
+    "kysely": "^0.29.9",
     "markdown-it": "^15.0.3",
     "shiki": "^4.6.0",
     "unocss": "^66.12.0",

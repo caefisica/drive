@@ -1,6 +1,6 @@
 import type { CloudEnv } from "void";
 
-import { verifyUnlockCookie, type UnlockEntry } from "./crypto";
+import { verifyPassword, verifyUnlockCookie, type UnlockEntry } from "./crypto";
 
 const PASSWORD_KEY_PREFIX = "passwd:";
 
@@ -21,6 +21,17 @@ export async function getUnlockedFolders(
   const parsed = await verifyUnlockCookie(decodeURIComponent(match[1]), secret);
 
   return parsed?.u ?? [];
+}
+
+export async function checkPassword(
+  driveIdx: number,
+  folderId: string,
+  password: string,
+  env: CloudEnv["Bindings"],
+): Promise<"correct" | "incorrect" | "no-password"> {
+  const hash = await env.KV.get(passwordKey(driveIdx, folderId));
+  if (!hash) return "no-password";
+  return (await verifyPassword(password, hash)) ? "correct" : "incorrect";
 }
 
 function isUnlocked(unlocked: UnlockEntry[], driveIdx: number, folderId: string): boolean {

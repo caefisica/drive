@@ -1,18 +1,13 @@
 import { defineHandler } from "void";
 import type { InferProps } from "void";
-import MarkdownIt from "markdown-it";
-import { codeToHtml } from "shiki";
 
-import { getDrives, parseDriveIdx, summarizeDrive } from "../src/config";
-import {
-  getAccessToken,
-  getFileKind,
-  isWorkspaceFile,
-  WORKSPACE_EXTENSION,
-} from "../src/integrations/google-drive";
-import { signStreamToken } from "../src/services/crypto";
-import { checkFolderPassword, getUnlockedFolders } from "../src/services/folder-access";
-import { crawledRoot, listFolder, notCrawledResponse, resolvePath } from "../src/services/listing";
+import { getDrives, parseDriveIdx, summarizeDrive } from "#src/config";
+import { getFileKind } from "#src/file-kind";
+import { isWorkspaceFile, WORKSPACE_EXTENSION } from "#src/integrations/google-drive";
+import { signStreamToken } from "#src/services/crypto";
+import { checkFolderPassword, getUnlockedFolders } from "#src/services/folder-access";
+import { notCrawledResponse, readPath } from "#src/services/listing";
+import { renderPreview } from "#src/services/preview";
 
 export type Props = InferProps<typeof loader>;
 
@@ -45,45 +40,6 @@ function parsePath(
   return { driveIdx, segments, isDirectory };
 }
 
-function extToLang(filename: string): string {
-  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-
-  const map: Record<string, string> = {
-    ts: "typescript",
-    tsx: "tsx",
-    js: "javascript",
-    jsx: "jsx",
-    py: "python",
-    rb: "ruby",
-    go: "go",
-    rs: "rust",
-    cpp: "cpp",
-    c: "c",
-    cs: "csharp",
-    java: "java",
-    php: "php",
-    swift: "swift",
-    kt: "kotlin",
-    sh: "bash",
-    bash: "bash",
-    zsh: "bash",
-    fish: "fish",
-    json: "json",
-    yaml: "yaml",
-    yml: "yaml",
-    toml: "toml",
-    xml: "xml",
-    html: "html",
-    css: "css",
-    scss: "scss",
-    sql: "sql",
-    dockerfile: "dockerfile",
-    makefile: "makefile",
-  };
-
-  return map[ext] ?? "text";
-}
-
 export const loader = defineHandler(async (c) => {
   const raw = c.req.param("path") ?? "";
   const parsed = parsePath(raw);
@@ -103,19 +59,17 @@ export const loader = defineHandler(async (c) => {
   const publicDrives = drives.map(summarizeDrive);
   const publicDrive = summarizeDrive(drive);
 
-  const root = await crawledRoot(driveIdx, c.env);
+  const resolved = await readPath(driveIdx, segments, c.env, { list: isDirectory });
 
-  if (!root) {
+  if (resolved.status === "not-crawled") {
     return notCrawledResponse();
   }
 
-  const resolved = await resolvePath(driveIdx, segments, root, c.env);
-
-  if (!resolved) {
+  if (resolved.status === "not-found") {
     return c.json({ error: "not found" }, 404);
   }
 
-  const { ids, finalId, item: file } = resolved;
+  const { ids, finalId, item: file, listing } = resolved;
   const unlockedFolders = await getUnlockedFolders(c.req.header("cookie"), c.env.UNLOCK_SECRET);
   const locked = await checkFolderPassword(driveIdx, ids, unlockedFolders, c.env);
 
@@ -131,10 +85,9 @@ export const loader = defineHandler(async (c) => {
     };
   }
 
-  // Only the drive's root has no item, and its path is always a directory.
-  if (isDirectory || !file) {
-    const files = await listFolder(driveIdx, finalId, c.env);
-    const items = files.map((file) => ({
+  // A path of no segment, the only one with no item, is always a directory, so it has a listing.
+  if (listing || !file) {
+    const items = (listing ?? []).map((file) => ({
       ...file,
       kind: getFileKind(file.mimeType),
     }));
@@ -162,42 +115,10 @@ export const loader = defineHandler(async (c) => {
 
   const exportExt = WORKSPACE_EXTENSION[file.mimeType] ?? "";
 
-  let renderedHtml: string | null = null;
-
-  if (kind === "code" || kind === "markdown") {
-    try {
-      const token = await getAccessToken(driveIdx, c.env);
-      const rawRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${finalId}?alt=media&supportsAllDrives=true`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-
-      if (rawRes.ok) {
-        const text = await rawRes.text();
-
-        if (kind === "markdown") {
-          const markdown = new MarkdownIt({
-            html: false,
-            linkify: true,
-            typographer: true,
-          });
-
-          renderedHtml = markdown.render(text);
-        } else {
-          renderedHtml = await codeToHtml(text, {
-            lang: extToLang(file.name),
-            theme: "github-dark",
-          });
-        }
-      }
-    } catch {
-      // Preview failure should not prevent the file from being served.
-    }
-  }
+  // A failed preview still serves the page, with the download.
+  const renderedHtml = await renderPreview(driveIdx, { ...file, id: finalId, kind }, c.env).catch(
+    () => null,
+  );
 
   return {
     type: "file" as const,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Link } from "@void/vue";
-import type { FileKind } from "../integrations/google-drive";
-import type { ListedFile } from "../services/listing";
+import type { FileKind } from "#src/file-kind";
+import type { ListedFile } from "#src/services/listing";
 
 defineProps<{
   items: Array<ListedFile & { kind: FileKind }>;

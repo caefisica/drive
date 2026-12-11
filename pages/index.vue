@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Link } from "@void/vue";
 import type { Props } from "./index.server";
-import FileGrid from "../src/components/FileGrid.vue";
-import BreadcrumbNav from "../src/components/BreadcrumbNav.vue";
-import PasswordGate from "../src/components/PasswordGate.vue";
+import FileGrid from "#src/components/FileGrid.vue";
+import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
+import PasswordGate from "#src/components/PasswordGate.vue";
 
 const props = defineProps<Props>();
 </script>

@@ -1,12 +1,11 @@
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
 
-import { driveItems } from "../../db/schema";
-import { signUnlockCookie } from "../../src/services/crypto";
-import { bindings } from "../../src/test-support/platform";
+import { all, db } from "#src/db";
+import { signUnlockCookie } from "#src/services/crypto";
+import { bindings } from "#src/test-support/platform";
+import { clearTables, insertRows } from "#src/test-support/tables";
 
 let d1: D1Database;
 let kv: KVNamespace;
@@ -56,9 +55,10 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  const db = drizzle(d1);
-  await db.delete(driveItems);
-  await db.insert(driveItems).values(
+  await clearTables(d1, "driveItems");
+  await insertRows(
+    d1,
+    "driveItems",
     ["500", "50%", "axb", "a_b", "a\\b", "abc"].map((name) => ({
       id: `id-${name}`,
       driveIdx: 0,
@@ -89,16 +89,14 @@ async function seedTree() {
   });
   const folder = "application/vnd.google-apps.folder";
 
-  await drizzle(d1)
-    .insert(driveItems)
-    .values([
-      item("pub", "tree-public.txt", "root"),
-      item("vault", "tree-vault", "root", folder),
-      item("inner", "tree-inner.txt", "vault"),
-      item("deep", "tree-deep", "vault", folder),
-      item("deepest", "tree-deepest.txt", "deep"),
-      { ...item("other", "tree-other-drive.txt", "vault"), driveIdx: 1 },
-    ]);
+  await insertRows(d1, "driveItems", [
+    item("pub", "tree-public.txt", "root"),
+    item("vault", "tree-vault", "root", folder),
+    item("inner", "tree-inner.txt", "vault"),
+    item("deep", "tree-deep", "vault", folder),
+    item("deepest", "tree-deepest.txt", "deep"),
+    { ...item("other", "tree-other-drive.txt", "vault"), driveIdx: 1 },
+  ]);
 }
 
 // Search names every segment by ID because D1 may omit a sibling that Drive has.
@@ -117,7 +115,7 @@ describe("GET /api/search", () => {
   });
 
   it("never lists a file named .password", async () => {
-    await drizzle(d1).insert(driveItems).values({
+    await insertRows(d1, "driveItems", {
       id: "pw",
       driveIdx: 0,
       name: ".password",
@@ -149,10 +147,14 @@ describe("GET /api/search", () => {
     });
 
     it("follows a folder that was renamed", async () => {
-      await drizzle(d1)
-        .update(driveItems)
-        .set({ name: "renamed" })
-        .where(and(eq(driveItems.id, "vault"), eq(driveItems.driveIdx, 0)));
+      await all(
+        d1,
+        db
+          .updateTable("driveItems")
+          .set({ name: "renamed" })
+          .where("id", "=", "vault")
+          .where("driveIdx", "=", 0),
+      );
 
       const html = await search("tree-");
 
@@ -163,7 +165,7 @@ describe("GET /api/search", () => {
     });
 
     it("tells same-named files apart by ID", async () => {
-      await drizzle(d1).insert(driveItems).values({
+      await insertRows(d1, "driveItems", {
         id: "twin",
         driveIdx: 0,
         parentId: "root",
@@ -195,7 +197,7 @@ describe("GET /api/search", () => {
     });
 
     it("links a file whose folders are not indexed to its drive", async () => {
-      await drizzle(d1).insert(driveItems).values({
+      await insertRows(d1, "driveItems", {
         id: "orphan",
         driveIdx: 0,
         parentId: "unindexed",

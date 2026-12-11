@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { Link } from "@void/vue";
 import type { Props } from "./[...path].server";
-import FileGrid from "../src/components/FileGrid.vue";
-import BreadcrumbNav from "../src/components/BreadcrumbNav.vue";
-import VideoPlayer from "../src/components/VideoPlayer.vue";
-import AudioPlayer from "../src/components/AudioPlayer.vue";
-import CodeViewer from "../src/components/CodeViewer.vue";
-import PdfViewer from "../src/components/PdfViewer.vue";
-import MarkdownViewer from "../src/components/MarkdownViewer.vue";
-import PasswordGate from "../src/components/PasswordGate.vue";
+import FileGrid from "#src/components/FileGrid.vue";
+import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
+import VideoPlayer from "#src/components/VideoPlayer.vue";
+import AudioPlayer from "#src/components/AudioPlayer.vue";
+import CodeViewer from "#src/components/CodeViewer.vue";
+import PdfViewer from "#src/components/PdfViewer.vue";
+import MarkdownViewer from "#src/components/MarkdownViewer.vue";
+import PasswordGate from "#src/components/PasswordGate.vue";
 
 const props = defineProps<Props>();
 </script>

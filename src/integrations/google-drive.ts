@@ -1,5 +1,5 @@
 import type { CloudEnv } from "void";
-import { getDrive } from "../config";
+import { getDrive } from "#src/config";
 
 const TOKEN_BASE_URL = "https://oauth2.googleapis.com/token";
 const FILES_BASE_URL = "https://www.googleapis.com/drive/v3/files";
@@ -198,41 +198,53 @@ export function isWorkspaceFile(mimeType: string): boolean {
   return Object.hasOwn(WORKSPACE_EXPORT, mimeType);
 }
 
-export type FileKind =
-  | "folder"
-  | "video"
-  | "audio"
-  | "image"
-  | "pdf"
-  | "code"
-  | "markdown"
-  | "document"
-  | "archive"
-  | "other";
+// A file's bytes as Drive answers them. A `range` passes through, so the answer may be a 206.
+export async function fetchFileMedia(
+  driveIdx: number,
+  fileId: string,
+  env: CloudEnv["Bindings"],
+  range?: string,
+): Promise<Response> {
+  const token = await getAccessToken(driveIdx, env);
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (range) headers.Range = range;
+  return fetch(`${FILES_BASE_URL}/${fileId}?alt=media&supportsAllDrives=true`, { headers });
+}
 
-export function getFileKind(mimeType: string): FileKind {
-  if (mimeType === FOLDER_MIME) return "folder";
-  if (mimeType.startsWith("video/")) return "video";
-  if (mimeType.startsWith("audio/")) return "audio";
-  if (mimeType.startsWith("image/")) return "image";
-  if (mimeType === "application/pdf") return "pdf";
-  if (mimeType === "text/markdown" || mimeType === "text/x-markdown") return "markdown";
-  if (
-    mimeType.startsWith("text/") ||
-    mimeType === "application/json" ||
-    mimeType === "application/xml"
-  )
-    return "code";
-  if (mimeType.startsWith("application/vnd.google-apps.")) return "document";
-  if (
-    [
-      "application/zip",
-      "application/x-rar-compressed",
-      "application/x-7z-compressed",
-      "application/x-tar",
-      "application/gzip",
-    ].includes(mimeType)
-  )
-    return "archive";
-  return "other";
+export type WorkspaceExport =
+  | { status: "ok"; name: string; mimeType: string; extension: string; body: Response["body"] }
+  | { status: "not-found" | "not-exportable" | "failed" };
+
+// A Workspace document converted to its Office or SVG form.
+export async function exportWorkspaceFile(
+  driveIdx: number,
+  fileId: string,
+  env: CloudEnv["Bindings"],
+): Promise<WorkspaceExport> {
+  const token = await getAccessToken(driveIdx, env);
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const meta = await fetch(
+    `${FILES_BASE_URL}/${fileId}?fields=name,mimeType&supportsAllDrives=true`,
+    { headers },
+  );
+  if (!meta.ok) return { status: "not-found" };
+
+  const { name, mimeType } = (await meta.json()) as { name: string; mimeType: string };
+  const exportMimeType = WORKSPACE_EXPORT[mimeType];
+  if (!exportMimeType) return { status: "not-exportable" };
+
+  const exported = await fetch(
+    `${FILES_BASE_URL}/${fileId}/export?mimeType=${encodeURIComponent(exportMimeType)}`,
+    { headers },
+  );
+  if (!exported.ok) return { status: "failed" };
+
+  return {
+    status: "ok",
+    name,
+    mimeType: exportMimeType,
+    extension: WORKSPACE_EXTENSION[mimeType],
+    body: exported.body,
+  };
 }
