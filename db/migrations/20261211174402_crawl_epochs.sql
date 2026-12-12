@@ -1,3 +1,4 @@
+-- void:allow-destructive
 DROP TABLE `drive_removals`;--> statement-breakpoint
 ALTER TABLE `drive_items` ADD `epoch` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE `drive_items` DROP COLUMN `feed_seq`;--> statement-breakpoint
