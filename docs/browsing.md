@@ -62,7 +62,8 @@ JSON, `{"hits": [{"id", "driveIdx", "name", "url"}]}`.
   page and a 400 from the API.
 - It searches the index in D1, so a file shows up after [sync](sync.md) has seen
   it.
-- It returns at most 50 results, sorted by name.
+- It returns at most 50 results. Names where more search words start a word come
+  first, then shorter names, then the rest by name.
 - `d=<drive index>` limits it to one drive. A `d` that is not a plain
   non-negative integer answers 400.
 - A file named `.password` never appears.

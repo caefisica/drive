@@ -115,6 +115,140 @@ describe("GET /api/stream/:fileId", () => {
   });
 });
 
+describe("GET /api/stream/:fileId for an MP4", () => {
+  const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const u64 = (n: number) => [...u32(Math.floor(n / 2 ** 32)), ...u32(n >>> 0)];
+  const ascii = (s: string) => Array.from(s, (ch) => ch.charCodeAt(0));
+  const box = (type: string, ...body: number[][]) => {
+    const flat = body.flat();
+    return [...u32(8 + flat.length), ...ascii(type), ...flat];
+  };
+  const chunkTable = (type: "stco" | "co64", offsets: number[]) =>
+    box(type, [0, 0, 0, 0], u32(offsets.length), ...offsets.map(type === "stco" ? u32 : u64));
+  const track = (table: number[]) => box("trak", box("mdia", box("minf", box("stbl", table))));
+
+  const ftyp = box("ftyp", ascii("isom"), u32(512), ascii("isommp41"));
+  const free = box(
+    "free",
+    Array.from({ length: 8 }, () => 0),
+  );
+  const samples = Array.from({ length: 4000 }, (_, i) => (i * 7) % 251);
+  const mdatStart = ftyp.length + free.length;
+  const mdat = box("mdat", samples);
+  const chunks = [0, 1000, 2000, 3990].map((k) => mdatStart + 8 + k);
+  // Two tracks, one with 32-bit offsets and one with 64-bit offsets, around a header box.
+  const moov = (...extra: number[][]) =>
+    box(
+      "moov",
+      box(
+        "mvhd",
+        Array.from({ length: 100 }, () => 1),
+      ),
+      track(chunkTable("stco", chunks.slice(0, 2))),
+      track(chunkTable("co64", chunks.slice(2))),
+      ...extra,
+    );
+  const moovEnd = new Uint8Array([...ftyp, ...free, ...mdat, ...moov()]);
+
+  // Drive's media endpoint over `bytes`, answering a range as Drive does.
+  function serveFile(bytes: Uint8Array) {
+    upstream = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (input.toString().startsWith("https://oauth2.googleapis.com/")) {
+        return Response.json({ access_token: "access", expires_in: 3600 });
+      }
+      const match = new Headers(init?.headers).get("Range")?.match(/^bytes=(\d+)-(\d*)$/);
+      if (!match) return new Response(bytes.slice(), { headers: { "Content-Type": "video/mp4" } });
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), bytes.length - 1) : bytes.length - 1;
+      return new Response(bytes.slice(start, end + 1), {
+        status: 206,
+        headers: { "Content-Range": `bytes ${start}-${end}/${bytes.length}` },
+      });
+    });
+    vi.stubGlobal("fetch", upstream);
+  }
+
+  async function streamOf(id: string, bytes: Uint8Array, range?: string) {
+    await insertRows(bindings().DB, "driveItems", {
+      id,
+      driveIdx: 0,
+      parentId: "root",
+      name: `${id}.mp4`,
+      mimeType: "video/mp4",
+      size: bytes.length,
+      modifiedTime: 1_700_000_000_000,
+    }).catch(() => {});
+    serveFile(bytes);
+    const token = encodeURIComponent(await signStreamToken(id, 0, STREAM_SECRET));
+    return request(`/api/stream/${id}?d=0&t=${token}`, range ? { headers: { Range: range } } : {});
+  }
+
+  const tableOffsets = (bytes: Uint8Array, type: string, width: number) => {
+    const at = Buffer.from(bytes).indexOf(type) + 4;
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const count = view.getUint32(at + 4);
+    return Array.from({ length: count }, (_, i) =>
+      width === 4 ? view.getUint32(at + 8 + i * 4) : Number(view.getBigUint64(at + 8 + i * 8)),
+    );
+  };
+
+  it("moves moov before the media data and points every chunk at the same samples", async () => {
+    const response = await streamOf("moov-end", moovEnd);
+    const served = new Uint8Array(await response.arrayBuffer());
+
+    expect(response.status).toBe(200);
+    expect(served.length).toBe(moovEnd.length);
+    expect(Buffer.from(served.subarray(mdatStart + 4, mdatStart + 8)).toString()).toBe("moov");
+    expect(served.subarray(0, mdatStart)).toEqual(moovEnd.subarray(0, mdatStart));
+    const moved = [...tableOffsets(served, "stco", 4), ...tableOffsets(served, "co64", 8)];
+    expect(moved).toHaveLength(chunks.length);
+    moved.forEach((offset, i) => {
+      expect(served.subarray(offset, offset + 10), `chunk ${i}`).toEqual(
+        moovEnd.subarray(chunks[i], chunks[i]! + 10),
+      );
+    });
+  });
+
+  it.each([
+    ["the first byte", "bytes=0-0"],
+    ["the file type box into moov", "bytes=10-60"],
+    ["moov into the media data", `bytes=${mdatStart + 50}-${mdatStart + 400}`],
+    ["the tail from an offset", "bytes=3000-"],
+    ["the last 100 bytes", "bytes=-100"],
+  ])("answers a range over %s with those bytes of the whole answer", async (_, range) => {
+    const whole = new Uint8Array(await (await streamOf("ranges", moovEnd)).arrayBuffer());
+
+    const response = await streamOf("ranges", moovEnd, range);
+    const [, from, to] = range.match(/^bytes=(\d*)-(\d*)$/)!;
+    const start = from ? Number(from) : whole.length - Number(to);
+    const end = from && to ? Number(to) : whole.length - 1;
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe(`bytes ${start}-${end}/${whole.length}`);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(whole.subarray(start, end + 1));
+  });
+
+  it("answers 416 to a range past the end", async () => {
+    const response = await streamOf("past-end", moovEnd, `bytes=${moovEnd.length}-`);
+
+    expect(response.status).toBe(416);
+    expect(response.headers.get("content-range")).toBe(`bytes */${moovEnd.length}`);
+  });
+
+  it.each([
+    ["moov already comes first", new Uint8Array([...ftyp, ...moov(), ...mdat])],
+    ["moov declares fragments", new Uint8Array([...ftyp, ...mdat, ...moov(box("mvex"))])],
+  ])("serves the stored bytes when %s", async (name, bytes) => {
+    const response = await streamOf(name.replaceAll(" ", "-"), bytes, "bytes=0-");
+
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(upstream).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ headers: expect.objectContaining({ Range: "bytes=0-" }) }),
+    );
+  });
+});
+
 describe("POST /api/webhook/:driveIdx", () => {
   function notify(path: string, token: string | null, secret = WEBHOOK_SECRET) {
     const headers: Record<string, string> = token === null ? {} : { "x-goog-channel-token": token };
