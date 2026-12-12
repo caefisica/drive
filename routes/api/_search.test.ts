@@ -246,12 +246,10 @@ describe("GET /api/search", () => {
     it("derives each link from the file's chain of folders", async () => {
       const found = await urls("tree-");
 
-      expect(found).toContain(`/0/tree-public.txt${sfx("pub")}`);
-      expect(found).toContain(`/0/tree-vault${sfx("vault")}/`);
-      expect(found).toContain(`/0/tree-vault${sfx("vault")}/tree-inner.txt${sfx("inner")}`);
-      expect(found).toContain(
-        `/0/tree-vault${sfx("vault")}/tree-deep${sfx("deep")}/tree-deepest.txt${sfx("deepest")}`,
-      );
+      expect(found).toContain("/0/tree-public.txt");
+      expect(found).toContain("/0/tree-vault/");
+      expect(found).toContain("/0/tree-vault/tree-inner.txt");
+      expect(found).toContain("/0/tree-vault/tree-deep/tree-deepest.txt");
     });
 
     it("follows a folder that was renamed", async () => {
@@ -266,9 +264,7 @@ describe("GET /api/search", () => {
 
       const found = await urls("tree-");
 
-      expect(found).toContain(
-        `/0/renamed${sfx("vault")}/tree-deep${sfx("deep")}/tree-deepest.txt${sfx("deepest")}`,
-      );
+      expect(found).toContain("/0/renamed/tree-deep/tree-deepest.txt");
       expect(found.some((url) => url.startsWith("/0/tree-vault"))).toBe(false);
     });
 

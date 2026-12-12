@@ -107,11 +107,11 @@ one place, `src/url-names.ts`, and every listing and lookup goes through it:
   that produced it agree.
 - Search derives each result's link from its chain of parents in `drive_items`,
   up to the drive's root, which for a My Drive is `sync_state.root_id`. The
-  matches and their chains come from one statement. The index may lack a twin
-  that Drive holds, so search cannot apply the sharing rule. It writes every
-  segment in the suffixed form, which the walk resolves by ID whatever the
-  siblings are. A file whose chain does not reach the root, because a folder on
-  the way is not indexed, links to the drive.
+  matches and their chains come from one statement. For each folder on the
+  chain, the statement also asks the index whether a sibling shares its name,
+  through `idx_di_siblings`. That is the test the walk makes, so a result link
+  carries the URL names the folders list. A file whose chain does not reach the
+  root, because a folder on the way is not indexed, links to the drive.
 
 ### What the index stores
 

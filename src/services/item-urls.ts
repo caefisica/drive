@@ -4,7 +4,7 @@ import type { CloudEnv } from "void";
 import { getDrive, realRootId } from "#src/config";
 import { db } from "#src/db";
 import { FOLDER_MIME } from "#src/integrations/google-drive";
-import { idUrlName, urlPath } from "#src/url-names";
+import { urlName, urlPath } from "#src/url-names";
 
 // Drive nests folders far less deeply. The bound keeps a parent cycle in the index from looping.
 const MAX_DEPTH = 100;
@@ -17,6 +17,9 @@ export type ChainRow = Seed & {
   parentId: string | null;
   name: string;
   mimeType: string;
+  // Whether another file of the same folder carries the name, the test the path walk makes
+  // before it resolves a plain name. SQLite answers 0 or 1.
+  shared: number;
 };
 
 // The seeds may read from a table function or a CTE of their own, which the database type lacks.
@@ -62,6 +65,19 @@ export function chainsQuery(seeds: SeedQuery) {
     )
     .selectFrom("chain")
     .select(["origin", "id", "parentId", "name", "mimeType", "driveIdx"])
+    .select((eb) =>
+      eb
+        .exists(
+          eb
+            .selectFrom("driveItems as x")
+            .select(sql`1`.as("one"))
+            .whereRef("x.driveIdx", "=", "chain.driveIdx")
+            .whereRef("x.parentId", "=", "chain.parentId")
+            .whereRef("x.name", "=", "chain.name")
+            .whereRef("x.id", "!=", "chain.id"),
+        )
+        .as("shared"),
+    )
     .orderBy("driveIdx")
     .orderBy("origin")
     .orderBy("depth")
@@ -98,17 +114,13 @@ export function chainKey(driveIdx: number, id: string): string {
 }
 
 // A file whose chain does not reach the root, or whose root ID is unknown, links to the drive
-// itself.
-//
-// Whether a name is shared depends on every file of its folder, and the index may lack a twin that
-// Drive holds. A plain name chosen from the index would then 404 where the folder is listed live.
-// Every segment therefore carries its file ID, which resolves whatever the siblings are.
+// itself. Each segment is the URL name the folder's listing gives the same file.
 export function chainUrl(driveIdx: number, chain: ChainRow[] | undefined, root: string | null) {
   if (!chain || !root || chain.at(-1)?.parentId !== root) {
     return urlPath(driveIdx, [], true);
   }
 
-  const names = chain.map((row) => idUrlName(row.name, row.id)).reverse();
+  const names = chain.map((row) => urlName(row.name, row.id, row.shared === 1)).reverse();
 
   return urlPath(driveIdx, names, chain[0].mimeType === FOLDER_MIME);
 }

@@ -66,7 +66,8 @@ JSON, `{"hits": [{"id", "driveIdx", "name", "url"}]}`.
 - `d=<drive index>` limits it to one drive. A `d` that is not a plain
   non-negative integer answers 400.
 - A file named `.password` never appears.
-- A result links to the file through every folder name on the way, in the
-  suffixed form of [duplicate names](#duplicate-names).
+- A result links to the file through every folder name on the way, by the same
+  URL names the folders list, so only [duplicate names](#duplicate-names) carry
+  a suffix.
 - Locked folders hide their contents. See
   [Folder passwords](folder-passwords.md#search).
