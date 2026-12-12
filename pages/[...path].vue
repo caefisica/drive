@@ -57,7 +57,7 @@ const props = defineProps<Props>();
         </div>
         <FileGrid
           :items="props.items"
-          :base-path="`/${props.driveIdx}/${props.segments.map(encodeURIComponent).join('/')}/`"
+          :base-path="`/${props.driveIdx}/${props.segments.map((s) => `${encodeURIComponent(s)}/`).join('')}`"
         />
       </div>
     </div>
