@@ -18,7 +18,7 @@ const MAX_TOP_LEVEL_BOXES = 64;
 // have a `moov` of a few megabytes.
 const MAX_MOOV_BYTES = 16 * 1024 * 1024;
 
-const PASSTHROUGH: MediaLayout = { kind: "passthrough" };
+const PASSTHROUGH: Probe = { layout: { kind: "passthrough" } };
 const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl"]);
 
 type Box = { type: string; start: number; size: number; headerSize: number };
@@ -41,9 +41,12 @@ function readBox(bytes: Uint8Array, offset: number, limit: number, base = 0): Bo
   return { type, start, size: size32, headerSize: 8 };
 }
 
+// A probe's verdict, with the `moov` it patched for a `moov-end` file.
+export type Probe = { layout: MediaLayout; moov?: Uint8Array };
+
 // Reads the top-level boxes up to the first `mdat` and the `moov`, and decides how to serve the
 // file. Every case it does not handle is served as stored.
-export async function probeLayout(read: ReadRange, fileSize: number): Promise<MediaLayout> {
+export async function probeLayout(read: ReadRange, fileSize: number): Promise<Probe> {
   const head = await read(0, Math.min(HEAD_BYTES, fileSize) - 1);
   let offset = 0;
   let firstMdat: number | null = null;
@@ -66,8 +69,8 @@ export async function probeLayout(read: ReadRange, fileSize: number): Promise<Me
         moovStart: box.start,
         moovSize: box.size,
       };
-      const moov = await read(box.start, box.start + box.size - 1);
-      return patchMoov(moov, layout) ? layout : PASSTHROUGH;
+      const moov = patchMoov(await read(box.start, box.start + box.size - 1), layout);
+      return moov ? { layout, moov } : PASSTHROUGH;
     }
     offset = box.start + box.size;
   }

@@ -2,7 +2,13 @@ import type { CloudEnv } from "void";
 
 import { all, db, reader } from "#src/db";
 import { fetchFileMedia } from "#src/integrations/google-drive";
-import { partsOf, patchMoov, probeLayout, type MediaLayout } from "#src/services/media-layout";
+import {
+  partsOf,
+  patchMoov,
+  probeLayout,
+  type MediaLayout,
+  type Probe,
+} from "#src/services/media-layout";
 
 type Env = CloudEnv["Bindings"];
 
@@ -38,7 +44,7 @@ export async function streamMedia(
   if (!item || !MOOV_MIME_TYPES.has(item.mimeType)) return proxy(driveIdx, fileId, range, env);
 
   const key = `media:${driveIdx}:${fileId}:${item.modifiedTime ?? 0}:${item.size}`;
-  const layout = await cachedLayout(key, driveIdx, fileId, item.size, env);
+  const { layout, moov: probedMoov } = await cachedLayout(key, driveIdx, fileId, item.size, env);
   if (layout.kind === "passthrough") return proxy(driveIdx, fileId, range, env);
 
   const wanted = parseRange(range, item.size);
@@ -51,10 +57,12 @@ export async function streamMedia(
   const { start, end } = wanted ?? { start: 0, end: item.size - 1 };
   const parts = partsOf(layout, item.size, start, end);
 
-  // Every part is requested at once, so the first bytes wait for one round trip to Drive.
-  const moov = parts.some((part) => part.from === "moov")
-    ? readRange(driveIdx, fileId, layout.moovStart, layout.moovStart + layout.moovSize - 1, env)
-    : null;
+  // Every part is requested at once, so the first bytes wait for one round trip to Drive. The
+  // request that ran the probe already holds the patched `moov`.
+  const moov =
+    probedMoov || !parts.some((part) => part.from === "moov")
+      ? null
+      : readRange(driveIdx, fileId, layout.moovStart, layout.moovStart + layout.moovSize - 1, env);
   const sources = parts.map((part) =>
     part.from === "file"
       ? fetchFileMedia(
@@ -74,12 +82,14 @@ export async function streamMedia(
 
   // The probe already patched this `moov` once, so a failure here means a failed read or a file
   // that changed under the key. Either way the stored bytes are still right.
-  const patched = moov
-    ? await moov.then(
-        (bytes) => patchMoov(bytes, layout),
-        () => null,
-      )
-    : null;
+  const patched =
+    probedMoov ??
+    (moov
+      ? await moov.then(
+          (bytes) => patchMoov(bytes, layout),
+          () => null,
+        )
+      : null);
   if (moov && !patched) {
     for (const res of responses) void res?.body?.cancel();
     return proxy(driveIdx, fileId, range, env);
@@ -123,36 +133,39 @@ async function indexedItem(driveIdx: number, fileId: string, env: Env): Promise<
   return row && row.size ? { ...row, size: row.size } : null;
 }
 
-// The key names the file's size and modification time, so an edited file is probed again.
+// The key names the file's size and modification time, so an edited file is probed again. Only a
+// fresh probe carries the patched `moov`; a cached layout is the layout alone.
 async function cachedLayout(
   key: string,
   driveIdx: number,
   fileId: string,
   size: number,
   env: Env,
-): Promise<MediaLayout> {
-  const memo = layoutMemo.get(key);
-  if (memo) return memo;
-
-  let layout = await env.KV.get<MediaLayout>(key, "json");
-  if (!layout) {
-    try {
-      layout = await probeLayout(
-        (start, end) => readRange(driveIdx, fileId, start, end, env),
-        size,
-      );
-    } catch {
-      // A failed read is not a fact about the file, so nothing is cached.
-      return { kind: "passthrough" };
-    }
-    await env.KV.put(key, JSON.stringify(layout), { expirationTtl: LAYOUT_TTL_SECONDS }).catch(
-      () => {},
-    );
+): Promise<Probe> {
+  const memo = layoutMemo.get(key) ?? (await env.KV.get<MediaLayout>(key, "json"));
+  if (memo) {
+    remember(key, memo);
+    return { layout: memo };
   }
 
+  let probe: Probe;
+  try {
+    probe = await probeLayout((start, end) => readRange(driveIdx, fileId, start, end, env), size);
+  } catch {
+    // A failed read is not a fact about the file, so nothing is cached.
+    return { layout: { kind: "passthrough" } };
+  }
+  await env.KV.put(key, JSON.stringify(probe.layout), {
+    expirationTtl: LAYOUT_TTL_SECONDS,
+  }).catch(() => {});
+  remember(key, probe.layout);
+  return probe;
+}
+
+function remember(key: string, layout: MediaLayout): void {
+  layoutMemo.delete(key);
   if (layoutMemo.size >= LAYOUT_MEMO_SIZE) layoutMemo.delete(layoutMemo.keys().next().value!);
   layoutMemo.set(key, layout);
-  return layout;
 }
 
 async function readRange(
