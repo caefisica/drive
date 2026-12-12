@@ -57,7 +57,10 @@ export default defineConfig({
     ["focus-ring", "outline-none focus-visible:(ring-2 ring-fg/50 ring-offset-2 ring-offset-bg)"],
     ["surface", "rounded-xl border border-border bg-bg-subtle"],
     ["table-shell", "surface overflow-hidden"],
-    ["drive-tab", "px-3 py-1.5 rounded-lg text-sm font-mono border transition-colors focus-ring"],
+    [
+      "drive-tab",
+      "shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-mono border transition-colors focus-ring",
+    ],
     [
       "table-head-row",
       "grid grid-cols-[1rem_minmax(0,1fr)] sm:grid-cols-[1rem_minmax(0,1fr)_6.25rem] md:grid-cols-[1rem_minmax(0,1fr)_6.25rem_8rem] items-center gap-3 px-3 py-2 border-b border-border text-xs text-fg-subtle font-mono uppercase tracking-wide",

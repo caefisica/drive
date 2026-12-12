@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link } from "@void/vue";
 import type { FileKind } from "#src/file-kind";
+import { formatDate, formatSize } from "#src/format";
 import type { ListedFile } from "#src/services/listing";
 
 defineProps<{
@@ -25,31 +26,6 @@ function hrefFor(item: ListedFile & { kind: FileKind }, basePath: string): strin
   const encoded = encodeURIComponent(item.urlName);
   if (item.kind === "folder") return `${basePath}${encoded}/`;
   return `${basePath}${encoded}`;
-}
-
-function formatSize(bytes?: number | string): string {
-  const n = typeof bytes === "string" ? parseInt(bytes, 10) : bytes;
-  if (!n) return "";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = n;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
-}
-
-// One fixed zone, so the server and the browser print the same day and hydration matches.
-const DATE = new Intl.DateTimeFormat("es-PE", {
-  timeZone: "America/Lima",
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-});
-
-function formatDate(iso?: string): string {
-  return iso ? DATE.format(new Date(iso)) : "";
 }
 </script>
 
