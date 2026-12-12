@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Link } from "@void/vue";
 import type { DirectoryPage } from "#src/services/page";
 import FileGrid from "#src/components/FileGrid.vue";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
@@ -19,33 +18,12 @@ const count = computed(() => {
 </script>
 
 <template>
-  <nav v-if="page.drives.length > 1" class="flex flex-wrap gap-1 mb-6" aria-label="Drives">
-    <Link
-      v-for="d in page.drives"
-      :key="d.idx"
-      :href="`/${d.idx}/`"
-      :aria-current="d.idx === page.driveIdx ? 'page' : undefined"
-      :class="[
-        'drive-tab',
-        d.idx === page.driveIdx
-          ? 'bg-accent/10 text-fg border-accent/30'
-          : 'text-fg-muted hover:text-fg hover:bg-bg-subtle border-transparent',
-      ]"
-    >
-      {{ d.name }}
-    </Link>
-  </nav>
-
   <h1 class="sr-only">{{ title }}</h1>
 
   <div class="flex flex-col gap-4">
     <div class="flex-split gap-4">
-      <BreadcrumbNav
-        :drive-idx="page.driveIdx"
-        :drive-name="page.drive.name"
-        :segments="page.segments"
-      />
-      <span class="text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
+      <BreadcrumbNav :drive-idx="page.driveIdx" :segments="page.segments" last-is-current />
+      <span class="ml-auto text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
     </div>
 
     <div class="table-shell">

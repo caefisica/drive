@@ -1,33 +1,62 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import type { FileKind } from "#src/file-kind";
+import { formatDate, formatSize } from "#src/format";
 import type { FilePage } from "#src/services/page";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
 import MediaPlayer from "#src/components/MediaPlayer.vue";
 
 const props = defineProps<{ page: FilePage }>();
 
+const KIND_LABELS: Record<FileKind, string> = {
+  folder: "Carpeta",
+  video: "Video",
+  audio: "Audio",
+  image: "Imagen",
+  pdf: "PDF",
+  code: "Código",
+  markdown: "Markdown",
+  document: "Documento",
+  archive: "Archivo comprimido",
+  other: "",
+};
+
 const kind = computed(() => props.page.file.kind);
+
+const details = computed(() =>
+  [
+    KIND_LABELS[kind.value],
+    formatSize(props.page.file.size),
+    formatDate(props.page.file.modifiedTime),
+  ]
+    .filter(Boolean)
+    .join(" · "),
+);
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex items-center gap-4 flex-wrap">
+    <header class="flex flex-col gap-3">
       <BreadcrumbNav
         :drive-idx="page.driveIdx"
-        :drive-name="page.drive.name"
-        :segments="[...page.segments, page.file.name]"
+        :segments="page.segments"
+        :last-is-current="false"
       />
-      <a v-if="page.exportUrl" :href="page.exportUrl" class="btn ml-auto shrink-0">
-        <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
-        Descargar {{ page.exportExt }}
-      </a>
-      <a v-else :href="page.streamUrl" :download="page.file.name" class="btn ml-auto shrink-0">
-        <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
-        Descargar
-      </a>
-    </div>
-
-    <h1 class="sr-only">{{ page.file.name }}</h1>
+      <div class="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <div class="flex flex-col gap-1 min-w-0 flex-1 basis-64">
+          <h1 class="text-lg font-semibold text-fg break-words">{{ page.file.name }}</h1>
+          <p v-if="details" class="text-sm text-fg-muted tabular-nums">{{ details }}</p>
+        </div>
+        <a v-if="page.exportUrl" :href="page.exportUrl" class="btn shrink-0">
+          <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
+          Descargar {{ page.exportExt }}
+        </a>
+        <a v-else :href="page.streamUrl" :download="page.file.name" class="btn shrink-0">
+          <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
+          Descargar
+        </a>
+      </div>
+    </header>
 
     <MediaPlayer
       v-if="kind === 'video' || kind === 'audio'"
@@ -65,7 +94,6 @@ const kind = computed(() => props.page.file.kind);
 
     <div v-else class="flex flex-col items-center gap-4 py-16 text-center">
       <span class="i-lucide:file w-16 h-16 text-fg-subtle" aria-hidden="true" />
-      <p class="font-mono text-fg break-all">{{ page.file.name }}</p>
       <p class="text-sm text-fg-muted">Este archivo no tiene vista previa.</p>
     </div>
   </div>
