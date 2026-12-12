@@ -7,7 +7,7 @@ import { all, db } from "#src/db";
 import { clearTables, insertRows } from "#src/test-support/tables";
 import { crawlStep } from "./drive-sync";
 import { readPath } from "./listing";
-import { searchIndex } from "./search";
+import { parseSearchRequest, searchIndex } from "./search";
 
 vi.mock("void/queues", () => ({ queues: { crawl: { send: vi.fn(), sendBatch: vi.fn() } } }));
 
@@ -116,7 +116,9 @@ describe("rows read per request", () => {
   });
 
   it("a search reads its matches and their chains", async () => {
-    const rows = await rowsReadBy(() => searchIndex({ q: "notes 42 7", driveIdx: 0 }, [], env));
+    const request = parseSearchRequest("notes 42 7", "0");
+    if ("error" in request) throw new Error(request.error);
+    const rows = await rowsReadBy(() => searchIndex(request, [], env));
 
     expect(rows).toBeLessThan(BUDGET);
   });

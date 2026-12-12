@@ -17,9 +17,34 @@ const MAX_RESULTS = 50;
 // first matches are mostly hidden returns fewer than MAX_RESULTS.
 const CANDIDATES = 200;
 
-export type SearchHit = { id: string; driveIdx: number; name: string; url: string };
+// `folder` names the folders from the drive root down to the hit, joined by " / ".
+export type SearchHit = { id: string; driveIdx: number; name: string; folder: string; url: string };
 
-export type SearchRequest = { q: string; driveIdx: number | undefined };
+// `more` is true when matches beyond the returned hits exist.
+export type SearchResult = { hits: SearchHit[]; more: boolean };
+
+// A name matches when it holds every phrase, in any order.
+export type SearchRequest = { q: string; phrases: string[]; driveIdx: number | undefined };
+
+// Splits a query into the phrases the trigram index can match. A word shorter than three characters
+// joins its neighbour, so "Física 3" stays one phrase where the index alone would drop the "3".
+function phrasesOf(query: string): string[] {
+  const phrases: string[] = [];
+  let pending = "";
+  for (const word of query.split(/\s+/).filter(Boolean)) {
+    if (word.length < MIN_QUERY_LENGTH && phrases.length > 0 && !pending) {
+      phrases[phrases.length - 1] += ` ${word}`;
+      continue;
+    }
+    const phrase = pending ? `${pending} ${word}` : word;
+    if (phrase.length < MIN_QUERY_LENGTH) pending = phrase;
+    else {
+      phrases.push(phrase);
+      pending = "";
+    }
+  }
+  return phrases;
+}
 
 // Reads the `q` and `d` parameters of a search URL, or names what is wrong with them.
 export function parseSearchRequest(
@@ -27,37 +52,56 @@ export function parseSearchRequest(
   d: string | undefined,
 ): SearchRequest | { error: string } {
   const query = q?.trim() ?? "";
-  if (query.length < MIN_QUERY_LENGTH) {
+  const phrases = phrasesOf(query);
+  if (phrases.length === 0) {
     return { error: `q must be at least ${MIN_QUERY_LENGTH} characters` };
   }
-  if (d === undefined) return { q: query, driveIdx: undefined };
+  if (d === undefined) return { q: query, phrases, driveIdx: undefined };
 
   const driveIdx = parseDriveIdx(d);
   if (driveIdx === null) return { error: "d must be a non-negative integer" };
-  return { q: query, driveIdx };
+  return { q: query, phrases, driveIdx };
 }
 
-// FTS5 reads a quoted string as one phrase, so the query's own operators and punctuation match
-// literally. A quote inside it is doubled.
-function phrase(q: string): string {
-  return `"${q.replaceAll('"', '""')}"`;
+// FTS5 reads a quoted string as one phrase, so its own operators and punctuation match literally,
+// and joins phrases with AND. A quote inside a phrase is doubled.
+function ftsQuery(phrases: string[]): string {
+  return phrases.map((phrase) => `"${phrase.replaceAll('"', '""')}"`).join(" ");
+}
+
+function fold(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+// Ranks a name for display: more terms that start a word first, then shorter names, which hold
+// less besides the query. FTS5's rank already chose which matches are read.
+function relevance(terms: string[]): (a: SearchHit, b: SearchHit) => number {
+  const starts = terms.map((term) => {
+    const escaped = fold(term).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}`, "u");
+  });
+  const score = (name: string) => starts.filter((start) => start.test(fold(name))).length;
+  return (a, b) =>
+    score(b.name) - score(a.name) ||
+    a.name.length - b.name.length ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 }
 
 // Searches file names across the index, or one drive of it, leaving out what a closed folder holds.
 // The matches with the chains that give their URLs, the stored root IDs and the passwords come
 // from D1 in one batch.
 export async function searchIndex(
-  { q, driveIdx }: SearchRequest,
+  { phrases, driveIdx }: SearchRequest,
   unlocked: UnlockEntry[],
   env: CloudEnv["Bindings"],
-): Promise<SearchHit[]> {
+): Promise<SearchResult> {
   let matches = db
     .selectFrom("driveItemsFts")
     .innerJoin("driveItems as i", "i.seq", "driveItemsFts.rowid")
     .select(["i.id", "i.driveIdx"])
-    .where(sql<boolean>`drive_items_fts match ${phrase(q)}`)
+    .where(sql<boolean>`drive_items_fts match ${ftsQuery(phrases)}`)
     .where("i.name", "!=", PASSWORD_FILE)
-    .orderBy("i.name", (ob) => ob.collate("nocase"))
+    .orderBy(sql`drive_items_fts.rank`)
     .orderBy("i.id")
     .limit(CANDIDATES);
 
@@ -72,7 +116,8 @@ export async function searchIndex(
   const closed = closedFolders(passwords, stored, unlocked);
   const roots = rootIds(stored, env);
 
-  return [...groupChains(rows).values()]
+  const chains = groupChains(rows);
+  const visible = [...chains.values()]
     .filter(
       (chain) =>
         !isHidden(
@@ -83,8 +128,17 @@ export async function searchIndex(
     )
     .map((chain) => {
       const { id, driveIdx: d, name } = chain[0];
-      return { id, driveIdx: d, name, url: chainUrl(d, chain, roots.get(d) ?? null) };
+      const folder = chain
+        .slice(1)
+        .map((row) => row.name)
+        .reverse()
+        .join(" / ");
+      return { id, driveIdx: d, name, folder, url: chainUrl(d, chain, roots.get(d) ?? null) };
     })
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
-    .slice(0, MAX_RESULTS);
+    .sort(relevance(phrases));
+
+  return {
+    hits: visible.slice(0, MAX_RESULTS),
+    more: visible.length > MAX_RESULTS || chains.size === CANDIDATES,
+  };
 }

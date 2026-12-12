@@ -8,10 +8,21 @@ import { Link } from "@void/vue";
 const theme = ref<"dark" | "light">("dark");
 const query = ref("");
 
+let prefersLight: MediaQueryList | undefined;
+
+function applyTheme(value: "dark" | "light") {
+  theme.value = value;
+  document.documentElement.dataset.theme = value;
+}
+
 function toggleTheme() {
-  theme.value = theme.value === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = theme.value;
+  applyTheme(theme.value === "dark" ? "light" : "dark");
   localStorage.setItem("theme", theme.value);
+}
+
+// Until the user picks a theme, the page follows the system as it changes.
+function onSystemTheme(e: MediaQueryListEvent) {
+  if (!localStorage.getItem("theme")) applyTheme(e.matches ? "light" : "dark");
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -29,10 +40,13 @@ onMounted(() => {
   if (location.pathname === "/search")
     query.value = new URLSearchParams(location.search).get("q") ?? "";
   document.addEventListener("keydown", onKeydown);
+  prefersLight = matchMedia("(prefers-color-scheme: light)");
+  prefersLight.addEventListener("change", onSystemTheme);
 });
 
 onUnmounted(() => {
   document.removeEventListener("keydown", onKeydown);
+  prefersLight?.removeEventListener("change", onSystemTheme);
 });
 </script>
 

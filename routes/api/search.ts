@@ -8,5 +8,5 @@ export const GET = defineHandler(async (c) => {
   if ("error" in request) return c.json({ error: request.error }, 400);
 
   const unlocked = await getUnlockedFolders(c.req.header("cookie"), c.env.UNLOCK_SECRET);
-  return c.json({ hits: await searchIndex(request, unlocked, c.env) });
+  return c.json(await searchIndex(request, unlocked, c.env));
 });
