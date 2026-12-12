@@ -22,14 +22,18 @@ const props = defineProps<Props>();
         :key="`${hit.driveIdx}:${hit.id}`"
         class="border-b border-border last:border-b-0"
       >
-        <Link
-          :href="hit.url"
-          class="flex-split px-4 py-2.5 font-mono text-sm text-fg hover:text-accent hover:bg-bg-muted/70"
-        >
-          <span class="truncate">{{ hit.name }}</span>
-          <span class="text-xs text-fg-subtle shrink-0">{{ hit.driveName }}</span>
+        <Link :href="hit.url" class="group flex flex-col gap-0.5 px-4 py-2.5 hover:bg-bg-muted/70">
+          <span class="truncate text-sm text-fg group-hover:text-accent">{{ hit.name }}</span>
+          <span class="truncate text-xs font-mono text-fg-subtle">
+            {{ hit.folder ? `${hit.driveName} / ${hit.folder}` : hit.driveName }}
+          </span>
         </Link>
       </li>
     </ul>
+
+    <p v-if="props.more" class="text-sm text-fg-muted">
+      Se muestran los primeros {{ props.hits.length }} resultados. Agrega otra palabra para afinar
+      la búsqueda.
+    </p>
   </div>
 </template>

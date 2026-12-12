@@ -15,17 +15,22 @@ export const loader = defineHandler(async (c) => {
       q.length < MIN_QUERY_LENGTH
         ? `Escribe al menos ${MIN_QUERY_LENGTH} caracteres para buscar.`
         : "La búsqueda no es válida.";
-    return { q, error, hits: [] };
+    return { q, error, hits: [], more: false };
   }
 
   const unlocked = await getUnlockedFolders(c.req.header("cookie"), c.env.UNLOCK_SECRET);
   const drives = getDrives(c.env);
-  const hits = (await searchIndex(request, unlocked, c.env)).map((hit) => ({
-    ...hit,
-    driveName: drives[hit.driveIdx]?.name ?? `drive ${hit.driveIdx}`,
-  }));
+  const { hits, more } = await searchIndex(request, unlocked, c.env);
 
-  return { q, error: null, hits };
+  return {
+    q,
+    error: null,
+    hits: hits.map((hit) => ({
+      ...hit,
+      driveName: drives[hit.driveIdx]?.name ?? `drive ${hit.driveIdx}`,
+    })),
+    more,
+  };
 });
 
 export const head = defineHead<Props>((_c, props) => ({

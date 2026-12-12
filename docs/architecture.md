@@ -230,15 +230,22 @@ retries.
 
 `drive_items_fts` is an FTS5 table over `drive_items.name` with the trigram
 tokenizer and diacritics removed. Its rowid is `drive_items.seq`, and triggers
-on `drive_items` keep it current, so the sync code never writes it. A query is
-matched as one quoted phrase, so its own punctuation and FTS operators match
-literally. The trigram tokenizer matches nothing shorter than three characters,
-so `/api/search` and `/search` refuse a shorter query.
+on `drive_items` keep it current, so the sync code never writes it.
 
-`searchIndex` reads up to 200 matches with their parent chains, the stored root
-IDs and every folder that holds a password in one D1 batch. It drops each match
-below a folder the visitor has not unlocked, sorts the rest by name and returns
-the first 50. A search whose first 200 matches are mostly hidden returns fewer.
+A query splits into phrases at whitespace. The trigram tokenizer matches nothing
+shorter than three characters, so a shorter word joins the phrase before it, or
+the word after it when it comes first: `física 3` is one phrase. Each phrase is
+quoted, so its punctuation and FTS operators match literally, and a name must
+hold every phrase, in any order. `/api/search` and `/search` refuse a query with
+no phrase of three characters.
+
+`searchIndex` reads the 200 matches FTS5 ranks first, with their parent chains,
+the stored root IDs and every folder that holds a password, in one D1 batch. It
+drops each match below a folder the visitor has not unlocked. It orders the rest
+by the number of phrases that start a word in the name, then by shorter name,
+and returns the first 50. Each hit carries `folder`, the names of the folders
+above it. `more` is true when matches were left out, which includes a search
+that reached the 200-match read.
 
 ## Password rows
 

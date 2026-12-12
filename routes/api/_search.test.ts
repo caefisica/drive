@@ -45,14 +45,22 @@ async function request(q: string, options: Options = {}) {
   return app.request(`/?${query}`, { headers }, env);
 }
 
-async function search(q: string, options: Options = {}) {
+async function result(q: string, options: Options = {}) {
   const response = await request(q, options);
   expect(response.status).toBe(200);
-  return ((await response.json()) as { hits: SearchHit[] }).hits;
+  return (await response.json()) as { hits: SearchHit[]; more: boolean };
+}
+
+async function search(q: string, options: Options = {}) {
+  return (await result(q, options)).hits;
 }
 
 async function names(q: string, options: Options = {}) {
   return (await search(q, options)).map((hit) => hit.name);
+}
+
+async function nameSet(q: string, options: Options = {}) {
+  return (await names(q, options)).sort();
 }
 
 async function urls(q: string) {
@@ -134,6 +142,71 @@ describe("GET /api/search", () => {
   it("matches a name regardless of case and accents", async () => {
     expect(await names("FISICA")).toEqual(["Física general.pdf"]);
     expect(await names("general")).toEqual(["Física general.pdf"]);
+  });
+
+  describe("words and order", () => {
+    beforeEach(async () => {
+      await insertRows(
+        d1,
+        "driveItems",
+        [
+          ["libros", "Libros", "root", "application/vnd.google-apps.folder"],
+          ["mec", "Mecánica", "libros", "application/vnd.google-apps.folder"],
+          ["sears", "Física universitaria - Sears y Zemansky.pdf", "mec"],
+          ["f1", "Física 1.pdf", "mec"],
+          ["f3", "Física 3.pdf", "mec"],
+          ["rot", "Rotation.pdf", "root"],
+          ["ion", "Ion beams.pdf", "root"],
+        ].map(([id, name, parentId, mimeType = "application/pdf"]) => ({
+          id,
+          driveIdx: 0,
+          name,
+          parentId,
+          mimeType,
+        })),
+      );
+    });
+
+    it.each([
+      [
+        "any order and without accents",
+        "zemansky fisica",
+        ["Física universitaria - Sears y Zemansky.pdf"],
+      ],
+      ["a short word with the word before it", "física 3", ["Física 3.pdf"]],
+      ["a short word with the word after it", "3 física", []],
+      ["a word start before a match inside a word", "ion", ["Ion beams.pdf", "Rotation.pdf"]],
+    ])("matches words %s", async (_case, q, expected) => {
+      expect(await names(q)).toEqual(expected);
+    });
+
+    it("names the folders above a hit", async () => {
+      const hits = await search("física 1");
+
+      expect(hits.map((hit) => hit.folder)).toEqual(["Libros / Mecánica"]);
+    });
+
+    it("says when more files match than it returns", async () => {
+      expect((await result("física")).more).toBe(false);
+
+      // D1 binds at most 100 variables per statement, so the rows go in groups of 17.
+      for (let start = 0; start < 51; start += 17) {
+        await insertRows(
+          d1,
+          "driveItems",
+          Array.from({ length: 17 }, (_, i) => ({
+            id: `n${start + i}`,
+            driveIdx: 0,
+            name: `apuntes ${start + i}.pdf`,
+            parentId: "root",
+            mimeType: "application/pdf",
+          })),
+        );
+      }
+      const { hits, more } = await result("apuntes");
+
+      expect([hits.length, more]).toEqual([50, true]);
+    });
   });
 
   it("never lists a file named .password", async () => {
@@ -246,7 +319,7 @@ describe("GET /api/search", () => {
     beforeEach(seedTree);
 
     it("lists everything when no folder has a password", async () => {
-      expect(await names("tree-")).toEqual([
+      expect(await nameSet("tree-")).toEqual([
         "tree-deep",
         "tree-deepest.txt",
         "tree-inner.txt",
@@ -259,7 +332,7 @@ describe("GET /api/search", () => {
     it("hides what a locked folder holds at every depth, but not the folder or other drives", async () => {
       await lock(0, "vault");
 
-      expect(await names("tree-")).toEqual([
+      expect(await nameSet("tree-")).toEqual([
         "tree-other-drive.txt",
         "tree-public.txt",
         "tree-vault",
@@ -269,7 +342,7 @@ describe("GET /api/search", () => {
     it("hides locked names from a drive-scoped search too", async () => {
       await lock(0, "vault");
 
-      expect(await names("tree-", { drive: 0 })).toEqual(["tree-public.txt", "tree-vault"]);
+      expect(await nameSet("tree-", { drive: 0 })).toEqual(["tree-public.txt", "tree-vault"]);
     });
 
     it("shows a locked folder's names once the reader has unlocked it", async () => {
