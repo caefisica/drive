@@ -86,7 +86,13 @@ Void declares a page component's props from the keys of the first props it
 renders, once per Worker isolate and once per browser session. A loader whose
 answers had different keys would push a later page's props into attributes and
 break its render. A missing path renders `pages/_not-found.vue`, and a drive
-without a finished crawl renders `pages/_error.vue` with status 503.
+without a finished crawl renders `pages/_error.vue` with status 503 and
+`Retry-After: 300`.
+
+A deploy leaves open tabs on the old build. Void reloads a tab whose next visit
+is answered by another build. When the visit's page file is gone instead,
+[src/stale-chunks.ts](../src/stale-chunks.ts) loads the destination as a new
+document, once per destination in 30 seconds.
 
 File bytes reach the browser through `/api/stream/<fileId>?d=<drive>&t=<token>`,
 which verifies the token and fetches the bytes with the drive's access token.

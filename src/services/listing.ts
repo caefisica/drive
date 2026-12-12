@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { sql } from "kysely";
 import type { CloudEnv } from "void";
@@ -210,7 +211,10 @@ export async function readPath(
 }
 
 // A page for a drive that has no finished crawl. Void shows `pages/_error.vue` with this message.
-export function notCrawledError(): HTTPException {
+// Void renders that page only for an exception without its own `res`, and renders it through the
+// request's context, so the header goes on the context.
+export function notCrawledError(c: Context): HTTPException {
+  c.header("retry-after", "300");
   return new HTTPException(503, {
     message: "Este drive todavía se está leyendo. Vuelve a intentarlo en unos minutos.",
   });

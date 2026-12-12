@@ -310,6 +310,7 @@ describe("page loaders", () => {
     const response = await render(c.app(), c.path);
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("300");
     expect(await response.text()).toContain("todavía se está leyendo");
     expect(fetch).not.toHaveBeenCalled();
   });
