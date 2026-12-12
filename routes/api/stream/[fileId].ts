@@ -1,9 +1,7 @@
 import { defineHandler } from "void";
 import { parseDriveIdx } from "#src/config";
-import { fetchFileMedia } from "#src/integrations/google-drive";
 import { verifyStreamToken } from "#src/services/crypto";
-
-const PASSED_HEADERS = ["Content-Type", "Content-Length", "Content-Range", "Last-Modified", "ETag"];
+import { streamMedia } from "#src/services/media-stream";
 
 export const GET = defineHandler(async (c) => {
   const fileId = c.req.param("fileId");
@@ -16,15 +14,5 @@ export const GET = defineHandler(async (c) => {
     return c.json({ error: "forbidden" }, 403);
   }
 
-  const upstream = await fetchFileMedia(driveIdx, fileId, c.env, c.req.header("Range"));
-
-  const headers = new Headers();
-  for (const key of PASSED_HEADERS) {
-    const val = upstream.headers.get(key);
-    if (val) headers.set(key, val);
-  }
-  headers.set("Accept-Ranges", "bytes");
-  headers.set("Cache-Control", "private, max-age=3600");
-
-  return new Response(upstream.body, { status: upstream.status, headers });
+  return streamMedia(driveIdx, fileId, c.req.header("Range"), c.env);
 });

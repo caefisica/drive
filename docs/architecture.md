@@ -32,6 +32,8 @@ queue ── queues/crawl.ts ──────┘          │
 | `src/services/search.ts`              | Name search through `drive_items_fts`, minus the contents of folders the visitor has not unlocked. [Search](#search) covers it.                             |
 | `src/services/page.ts`                | Parses a browse URL and builds the view model of its page: the password gate, a folder listing or a file with its stream URL and preview.                   |
 | `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                |
+| `src/services/media-stream.ts`        | Serves a file's bytes for `/api/stream`: an MP4 with `moov` at the end as its faststart view, anything else as Drive stores it.                             |
+| `src/services/media-layout.ts`        | Reads an MP4's top-level boxes, patches the chunk offsets in `moov`, and maps a byte range of the faststart view to ranges of the stored file.              |
 | `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
 | `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
 | `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
@@ -40,7 +42,7 @@ queue ── queues/crawl.ts ──────┘          │
 | `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader passes the URL and cookie to `loadPage` and sets the status from its result.                  |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
 | `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
-| `routes/api/stream/[fileId].ts`       | Proxies file bytes from Drive, forwarding `Range`.                                                                                                          |
+| `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
 | `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file.                                                                                                      |
 | `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
@@ -97,6 +99,30 @@ document, once per destination in 30 seconds.
 File bytes reach the browser through `/api/stream/<fileId>?d=<drive>&t=<token>`,
 which verifies the token and fetches the bytes with the drive's access token.
 `d` must be a non-negative integer, or the route answers 400.
+
+A player shows no frame until it has read the `moov` box, the file's index. An
+MP4 saved with `moov` after its media data makes the player read the start, seek
+to the end and come back. `src/services/media-stream.ts` serves such a file as
+its faststart view instead, without writing to Drive:
+
+1. It reads the file's size, modification time and type from `drive_items`.
+   Files that are not MP4, QuickTime or M4A, and files missing from the index,
+   are proxied as stored, `Range` included.
+2. On the first request for a version of the file, `probeLayout` reads the
+   top-level boxes with range requests. A file whose `moov` follows the first
+   `mdat` gets the layout `moov-end`, with the offset of that `mdat` and the
+   position of `moov`. Every other file, including fragmented ones, gets
+   `passthrough`. The layout is cached in KV for 30 days under
+   `media:<drive>:<file>:<modified>:<size>` and in the isolate's memory.
+3. The view is the bytes before the first `mdat`, then `moov` with every `stco`
+   and `co64` chunk offset shifted by the size of `moov`, then the rest of the
+   file without the old `moov`. It has the size of the stored file.
+4. A request's range maps to at most four parts. The route fetches the stored
+   parts from Drive with one range request each, and `moov` whole when the range
+   covers it. It answers 200 or 206 with its own `Content-Range` and no `ETag`.
+
+A 32-bit chunk offset that would overflow, a `moov` larger than 16 MB, or a read
+that fails during the probe leaves the file served as stored.
 
 ## URL names
 
@@ -294,7 +320,8 @@ page still shows the preview it rendered.
   built in `src/services/page.ts`, not in its loader.
 - Only `src/services/drive-sync.ts` writes `drive_items`. It inserts and updates
   only each file's own fields. `src/services/listing.ts`,
-  `src/services/item-urls.ts` and `src/services/search.ts` only read it.
+  `src/services/item-urls.ts`, `src/services/search.ts` and
+  `src/services/media-stream.ts` only read it.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
   Reading a folder's password hash lives in `src/services/folder-access.ts`.
   Only `scripts/store-password.ts` writes `folder_passwords`.
