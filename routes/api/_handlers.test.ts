@@ -207,6 +207,10 @@ describe("GET /api/stream/:fileId for an MP4", () => {
         moovEnd.subarray(chunks[i], chunks[i]! + 10),
       );
     });
+    const moovReads = upstream.mock.calls.filter(([, init]) =>
+      new Headers(init?.headers).get("Range")?.startsWith(`bytes=${mdatStart + mdat.length}-`),
+    );
+    expect(moovReads, "the answer reuses the moov the probe read").toHaveLength(1);
   });
 
   it.each([

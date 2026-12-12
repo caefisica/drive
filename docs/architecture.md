@@ -119,7 +119,8 @@ its faststart view instead, without writing to Drive:
    file without the old `moov`. It has the size of the stored file.
 4. A request's range maps to at most four parts. The route fetches the stored
    parts from Drive with one range request each, and `moov` whole when the range
-   covers it. It answers 200 or 206 with its own `Content-Range` and no `ETag`.
+   covers it. The request that ran the probe reuses the `moov` the probe read.
+   It answers 200 or 206 with its own `Content-Range` and no `ETag`.
 
 A 32-bit chunk offset that would overflow, a `moov` larger than 16 MB, or a read
 that fails during the probe leaves the file served as stored.
