@@ -20,12 +20,15 @@ const props = defineProps<Props>();
       <li
         v-for="hit in props.hits"
         :key="`${hit.driveIdx}:${hit.id}`"
-        class="flex-split px-4 py-2 border-b border-border last:border-b-0"
+        class="border-b border-border last:border-b-0"
       >
-        <Link :href="hit.url" class="font-mono text-sm text-fg hover:text-accent truncate">
-          {{ hit.name }}
+        <Link
+          :href="hit.url"
+          class="flex-split px-4 py-2.5 font-mono text-sm text-fg hover:text-accent hover:bg-bg-muted/70"
+        >
+          <span class="truncate">{{ hit.name }}</span>
+          <span class="text-xs text-fg-subtle shrink-0">{{ hit.driveName }}</span>
         </Link>
-        <span class="text-xs text-fg-subtle font-mono shrink-0">{{ hit.driveName }}</span>
       </li>
     </ul>
   </div>

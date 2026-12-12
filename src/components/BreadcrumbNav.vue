@@ -26,7 +26,7 @@ const crumbs = computed(() => {
       <Link
         v-if="i < crumbs.length - 1"
         :href="crumb.href"
-        class="hover:text-fg transition-colors truncate max-w-40"
+        class="py-1 hover:text-fg transition-colors truncate max-w-40"
         >{{ crumb.label }}</Link
       >
       <span v-else class="text-fg truncate max-w-40" aria-current="page">{{ crumb.label }}</span>

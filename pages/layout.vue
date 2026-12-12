@@ -50,6 +50,7 @@ onUnmounted(() => {
 
         <form action="/search" method="get" role="search" class="flex-1 max-w-md">
           <div class="relative">
+            <label for="drive-search" class="sr-only">Buscar archivos</label>
             <span
               class="absolute left-3 top-1/2 -translate-y-1/2 i-lucide:search w-3.5 h-3.5 text-fg-subtle pointer-events-none"
               aria-hidden="true"
@@ -62,15 +63,14 @@ onUnmounted(() => {
               required
               minlength="3"
               placeholder="Buscar archivos..."
-              aria-label="Buscar archivos"
-              class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-bg-subtle text-fg placeholder:text-fg-subtle text-base sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/50"
+              class="field pl-8 pr-3 py-1.5"
             />
           </div>
         </form>
 
         <button
           type="button"
-          class="ml-auto flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-bg-subtle text-fg-muted hover:border-border-hover hover:text-fg transition-colors"
+          class="btn ml-auto w-9 h-9 p-0"
           :aria-label="theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'"
           @click="toggleTheme"
         >

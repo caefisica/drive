@@ -68,11 +68,16 @@ export default defineConfig({
     ],
     [
       "btn",
-      "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-bg-subtle text-fg-muted text-sm font-mono hover:border-border-hover hover:text-fg transition-colors focus-ring",
+      "inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-bg-subtle text-fg-muted text-sm font-mono hover:border-border-hover hover:text-fg active:bg-bg-muted transition-colors focus-ring",
     ],
     [
       "btn-accent",
-      "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-accent/40 bg-accent/10 text-fg text-sm font-mono hover:bg-accent/15 transition-colors focus-ring",
+      "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-accent/40 bg-accent/10 text-fg text-sm font-mono hover:bg-accent/15 active:bg-accent/25 transition-colors focus-ring",
+    ],
+    // 16px text below 1024px, so iOS Safari does not zoom the page when the field takes focus.
+    [
+      "field",
+      "w-full rounded-lg border border-border bg-bg-subtle text-fg placeholder:text-fg-subtle text-base lg:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/50",
     ],
   ],
 });
