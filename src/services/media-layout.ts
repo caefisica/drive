@@ -11,12 +11,14 @@ export type MediaLayout = { kind: "passthrough" } | MovedMoov;
 
 export type ReadRange = (start: number, end: number) => Promise<Uint8Array>;
 
-// The probe reads the first boxes in one request and then each later box header on its own.
+// The probe reads the first boxes in one request, and then the rest of the file in one request
+// when it is short, or else each later box header on its own.
 const HEAD_BYTES = 64 * 1024;
 const MAX_TOP_LEVEL_BOXES = 64;
 // A `moov` is read whole and patched in memory on each request that covers it. Long recordings
 // have a `moov` of a few megabytes.
 const MAX_MOOV_BYTES = 16 * 1024 * 1024;
+const MAX_TAIL_BYTES = MAX_MOOV_BYTES + HEAD_BYTES;
 
 const PASSTHROUGH: Probe = { layout: { kind: "passthrough" } };
 const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl"]);
@@ -47,16 +49,23 @@ export type Probe = { layout: MediaLayout; moov?: Uint8Array };
 // Reads the top-level boxes up to the first `mdat` and the `moov`, and decides how to serve the
 // file. Every case it does not handle is served as stored.
 export async function probeLayout(read: ReadRange, fileSize: number): Promise<Probe> {
-  const head = await read(0, Math.min(HEAD_BYTES, fileSize) - 1);
+  // The bytes read so far, from file offset `base`.
+  let base = 0;
+  let bytes = await read(0, Math.min(HEAD_BYTES, fileSize) - 1);
+  const holds = (start: number, end: number) => start >= base && end <= base + bytes.length;
   let offset = 0;
   let firstMdat: number | null = null;
 
   for (let count = 0; count < MAX_TOP_LEVEL_BOXES && offset + 8 <= fileSize; count++) {
-    const header =
-      offset + 16 <= head.length
-        ? head.subarray(offset, offset + 16)
-        : await read(offset, Math.min(offset + 16, fileSize) - 1);
-    const box = readBox(header, 0, fileSize, offset);
+    const headerEnd = Math.min(offset + 16, fileSize);
+    if (!holds(offset, headerEnd)) {
+      // What follows the media data of a moov-at-end file is mostly the `moov`, so a short tail is
+      // read whole in one request and the `moov` comes with it.
+      const tailEnd = fileSize - offset <= MAX_TAIL_BYTES ? fileSize : headerEnd;
+      base = offset;
+      bytes = await read(offset, tailEnd - 1);
+    }
+    const box = readBox(bytes.subarray(offset - base, headerEnd - base), 0, fileSize, offset);
     if (!box || box.size < box.headerSize || box.start + box.size > fileSize) return PASSTHROUGH;
 
     if (box.type === "moof") return PASSTHROUGH;
@@ -69,7 +78,11 @@ export async function probeLayout(read: ReadRange, fileSize: number): Promise<Pr
         moovStart: box.start,
         moovSize: box.size,
       };
-      const moov = patchMoov(await read(box.start, box.start + box.size - 1), layout);
+      const end = box.start + box.size;
+      const raw = holds(box.start, end)
+        ? bytes.subarray(box.start - base, end - base)
+        : await read(box.start, end - 1);
+      const moov = patchMoov(raw, layout);
       return moov ? { layout, moov } : PASSTHROUGH;
     }
     offset = box.start + box.size;

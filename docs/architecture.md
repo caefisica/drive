@@ -109,11 +109,13 @@ its faststart view instead, without writing to Drive:
    Files that are not MP4, QuickTime or M4A, and files missing from the index,
    are proxied as stored, `Range` included.
 2. On the first request for a version of the file, `probeLayout` reads the
-   top-level boxes with range requests. A file whose `moov` follows the first
-   `mdat` gets the layout `moov-end`, with the offset of that `mdat` and the
-   position of `moov`. Every other file, including fragmented ones, gets
-   `passthrough`. The layout is cached in KV for 30 days under
-   `media:<drive>:<file>:<modified>:<size>` and in the isolate's memory.
+   top-level boxes with range requests: the first 64 KB, then the rest of the
+   file in one read when that rest is at most 16 MB plus 64 KB, or else each box
+   header on its own. A file whose `moov` follows the first `mdat` gets the
+   layout `moov-end`, with the offset of that `mdat` and the position of `moov`.
+   Every other file, including fragmented ones, gets `passthrough`. The layout
+   is cached in KV for 30 days under `media:<drive>:<file>:<modified>:<size>`
+   and in the isolate's memory.
 3. The view is the bytes before the first `mdat`, then `moov` with every `stco`
    and `co64` chunk offset shifted by the size of `moov`, then the rest of the
    file without the old `moov`. It has the size of the stored file.
