@@ -42,9 +42,9 @@ const details = computed(() =>
         :segments="page.segments"
         :last-is-current="false"
       />
-      <div class="flex flex-wrap items-start gap-x-4 gap-y-3">
+      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-3">
         <div class="flex flex-col gap-1 min-w-0 flex-1 basis-64">
-          <h1 class="text-lg font-semibold text-fg break-words">{{ page.file.name }}</h1>
+          <h1 class="text-lg font-bold text-fg break-words">{{ page.file.name }}</h1>
           <p v-if="details" class="text-sm text-fg-muted tabular-nums">{{ details }}</p>
         </div>
         <a v-if="page.exportUrl" :href="page.exportUrl" class="btn shrink-0">

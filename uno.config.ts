@@ -59,7 +59,7 @@ export default defineConfig({
     ["table-shell", "surface overflow-hidden"],
     [
       "drive-tab",
-      "shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-mono border transition-colors focus-ring",
+      "shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-mono border transition-colors focus-ring",
     ],
     [
       "table-head-row",
