@@ -11,7 +11,7 @@ const kind = computed(() => props.page.file.kind);
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex items-start gap-4 flex-wrap">
+    <div class="flex items-center gap-4 flex-wrap">
       <BreadcrumbNav
         :drive-idx="page.driveIdx"
         :drive-name="page.drive.name"

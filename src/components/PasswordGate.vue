@@ -53,13 +53,14 @@ async function submit() {
     </div>
 
     <form class="flex flex-col gap-3 w-full max-w-xs" @submit.prevent="submit">
+      <label for="folder-password" class="sr-only">Contraseña</label>
       <input
+        id="folder-password"
         v-model="password"
         type="password"
         placeholder="Contraseña"
-        aria-label="Contraseña"
         autocomplete="current-password"
-        class="w-full px-4 py-2.5 rounded-lg border border-border bg-bg-subtle text-fg placeholder:text-fg-subtle text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/50"
+        class="field px-4 py-2.5"
         :disabled="loading"
       />
       <p v-if="error" role="alert" class="text-xs text-red-500 dark:text-red-400 font-mono">
