@@ -2,13 +2,17 @@
 import { ref, onMounted, onUnmounted } from "vue";
 import "virtual:uno.css";
 import "../src/styles/app.css";
-import { Link } from "@void/vue";
+import { Link, useNavigation } from "@void/vue";
+import { reloadOnStaleChunk } from "../src/stale-chunks";
 
 // The server cannot know the theme; the head script in void.config.ts sets it before paint.
 const theme = ref<"dark" | "light">("dark");
 const query = ref("");
 
+const navigation = useNavigation();
+
 let prefersLight: MediaQueryList | undefined;
+let stopStaleChunks: (() => void) | undefined;
 
 function applyTheme(value: "dark" | "light") {
   theme.value = value;
@@ -42,9 +46,11 @@ onMounted(() => {
   document.addEventListener("keydown", onKeydown);
   prefersLight = matchMedia("(prefers-color-scheme: light)");
   prefersLight.addEventListener("change", onSystemTheme);
+  stopStaleChunks = reloadOnStaleChunk(navigation);
 });
 
 onUnmounted(() => {
+  stopStaleChunks?.();
   document.removeEventListener("keydown", onKeydown);
   prefersLight?.removeEventListener("change", onSystemTheme);
 });
