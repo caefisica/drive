@@ -116,26 +116,11 @@ function recordPuts() {
   return { kv: recording, puts };
 }
 
-// The asset store of a build: one hashed file and one public/ file.
-const assets = {
-  async fetch(input: Request) {
-    const files: Record<string, string> = {
-      "/assets/layout-abc123.css": "body{}",
-      "/favicon.svg": "<svg/>",
-    };
-    const body = files[new URL(input.url).pathname];
-    return body === undefined
-      ? new Response("missing", { status: 404 })
-      : new Response(body, { headers: { "cache-control": "public, max-age=0, must-revalidate" } });
-  },
-};
-
 async function render(app: Hono<CloudEnv>, path: string, cookie?: string, bindings = kv) {
   const env = {
     DRIVES: JSON.stringify(drives),
     DB: d1,
     KV: bindings,
-    ASSETS: assets,
     STREAM_SECRET: "test-stream-secret",
     UNLOCK_SECRET,
   };
@@ -275,28 +260,6 @@ describe("page loaders", () => {
       expect(response.status).toBe(404);
     },
   );
-
-  it.each([
-    {
-      path: "/assets/layout-abc123.css",
-      body: "body{}",
-      cache: "public, max-age=31536000, immutable",
-    },
-    { path: "/favicon.svg", body: "<svg/>", cache: "public, max-age=0, must-revalidate" },
-  ])("serve $path, which is not a drive, from the asset store", async (c) => {
-    const response = await render(pathApp, c.path);
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe(c.body);
-    expect(response.headers.get("cache-control")).toBe(c.cache);
-  });
-
-  it("answer 404 for a path that is neither a drive nor a file", async () => {
-    const response = await render(pathApp, "/assets/missing.js");
-
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "not found" });
-  });
 
   it("answer 404 for a drive index that is not configured", async () => {
     expect((await render(pathApp, "/2/")).status).toBe(404);

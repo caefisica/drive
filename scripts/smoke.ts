@@ -1,4 +1,5 @@
-// Fetches the home page and every built file it links, and exits 1 when any answers other than 200.
+// Fetches the home page and every built file it links. Exits 1 when any answers other than 200, or a
+// built file comes without immutable caching.
 // With a URL it checks that app. Without one it builds nothing: it serves the current build with
 // `vp preview`, with placeholder secrets, and checks that.
 
@@ -14,6 +15,9 @@ async function check(base: string): Promise<string[]> {
     const response = await fetch(new URL(file, base));
     await response.body?.cancel();
     if (response.status !== 200) failures.push(`${file} answered ${response.status}`);
+    else if (!response.headers.get("cache-control")?.includes("immutable")) {
+      failures.push(`${file} is not cached as immutable`);
+    }
   }
 
   console.log(`${base}: / and ${files.length} files checked`);

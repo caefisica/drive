@@ -61,8 +61,9 @@ indexed yet". Optionally [register the webhook](sync.md#webhook).
 A push to `master` deploys. [deploy.yml](../.github/workflows/deploy.yml) runs
 `bun run check`, then `void deploy` with the `CLOUDFLARE_API_TOKEN` secret, then
 `bun run smoke` against the live app. Run it again from the Actions tab to
-redeploy the same commit. The run warns when `void deploy` changed
-`void.lock.json`; commit the new file from a local deploy.
+redeploy the same commit. The run fails when `void deploy` changed
+`void.lock.json`, which means it provisioned a resource; deploy locally and
+commit the new file.
 
 `void deploy` applies pending migrations before it deploys. The index is
 disposable: a migration that changes what the crawl stores deletes every row of
