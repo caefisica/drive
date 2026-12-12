@@ -40,8 +40,8 @@ step. Run `bun run build` before `typecheck` or `test` alone.
 
 `smoke` ([scripts/smoke.ts](../scripts/smoke.ts)) serves the build with
 `vp preview` on port 8790 and fails when the home page or a file it links under
-`/assets/` answers other than 200. `bun run smoke URL` checks a deployed app
-instead.
+`/assets/` answers other than 200 or comes without immutable caching.
+`bun run smoke URL` checks a deployed app instead.
 
 The pre-commit hook runs `vp staged`, which runs `vp check --fix` on staged
 files ([vite.config.ts](../vite.config.ts)).

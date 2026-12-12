@@ -37,8 +37,7 @@ jobs:
         run: bunx void deploy --platform cloudflare
       - name: smoke check
         run: bun run smoke "$APP_URL"
-      # void deploy records the resources it created in void.lock.json. CI cannot commit it.
-      - name: lockfile drift
-        run: |
-          git diff --exit-code void.lock.json ||
-            echo "::warning::void deploy changed void.lock.json; commit its new content"
+      # void deploy records the resources it provisions in void.lock.json, and CI cannot commit it.
+      # A change means a resource was provisioned here: run void deploy locally and commit the lock.
+      - name: void.lock.json unchanged
+        run: git diff --exit-code void.lock.json
