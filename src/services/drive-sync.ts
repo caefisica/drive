@@ -55,10 +55,6 @@ function itemRow(parentId: string | null, file: DriveFile) {
   };
 }
 
-function currentEpoch(driveIdx: number) {
-  return db.selectFrom("syncState").select("epoch").where("driveIdx", "=", driveIdx);
-}
-
 // True while the drive's state still matches what the writer read. A D1 batch runs every statement
 // even when one matches no row, so each write in it carries this condition.
 type Guard = Expression<SqlBool>;
@@ -82,29 +78,24 @@ function stateStill(
   return sql<SqlBool>`exists ${query}`;
 }
 
-// Writes the rows in one statement, stamped with `epoch`. They travel as one JSON parameter, as D1
-// binds at most 100 parameters to a statement.
-function upsertItems(
-  driveIdx: number,
-  epoch: number | ReturnType<typeof currentEpoch>,
-  rows: ItemRow[],
-  guard: Guard,
-) {
+const ITEM_FIELDS = [
+  "parentId",
+  "name",
+  "mimeType",
+  "size",
+  "modifiedTime",
+  "shortcutTargetId",
+] as const;
+
+// Writes the rows in one statement. They travel as one JSON parameter, as D1 binds at most 100
+// parameters to a statement. A row that matches the stored one is left alone: D1 bills every row
+// written, an index entry included, and most rows a crawl lists have not changed.
+function upsertItems(driveIdx: number, rows: ItemRow[], guard: Guard) {
   const field = (name: keyof ItemRow) => sql.raw(`j.value ->> '${name}'`);
 
   return db
     .insertInto("driveItems")
-    .columns([
-      "id",
-      "driveIdx",
-      "parentId",
-      "name",
-      "mimeType",
-      "size",
-      "modifiedTime",
-      "shortcutTargetId",
-      "epoch",
-    ])
+    .columns(["id", "driveIdx", ...ITEM_FIELDS])
     .expression(
       db
         .selectFrom(sql<{ value: string }>`json_each(${JSON.stringify(rows)})`.as("j"))
@@ -117,22 +108,44 @@ function upsertItems(
           field("size").as("size"),
           field("modifiedTime").as("modifiedTime"),
           field("shortcutTargetId").as("shortcutTargetId"),
-          (typeof epoch === "number" ? sql`${epoch}` : epoch).as("epoch"),
         ])
         // SQLite also needs a WHERE before ON CONFLICT to parse an INSERT from a SELECT.
         .where(guard),
     )
     .onConflict((oc) =>
-      oc.columns(["driveIdx", "id"]).doUpdateSet((eb) => ({
-        parentId: eb.ref("excluded.parentId"),
-        name: eb.ref("excluded.name"),
-        mimeType: eb.ref("excluded.mimeType"),
-        size: eb.ref("excluded.size"),
-        modifiedTime: eb.ref("excluded.modifiedTime"),
-        shortcutTargetId: eb.ref("excluded.shortcutTargetId"),
-        epoch: eb.ref("excluded.epoch"),
-      })),
+      oc
+        .columns(["driveIdx", "id"])
+        .doUpdateSet((eb) =>
+          Object.fromEntries(ITEM_FIELDS.map((name) => [name, eb.ref(`excluded.${name}`)])),
+        )
+        .where((eb) =>
+          eb.or(
+            ITEM_FIELDS.map((name) =>
+              eb(`driveItems.${name}`, "is not", eb.ref(`excluded.${name}`)),
+            ),
+          ),
+        ),
     );
+}
+
+// Deletes the children of the listed folders that the listing no longer holds: they were deleted,
+// trashed or moved out of the drive's tree. A child moved within the tree is written again where
+// it was listed.
+function deleteUnlisted(driveIdx: number, folderIds: string[], files: DriveFile[], guard: Guard) {
+  return db
+    .deleteFrom("driveItems")
+    .where("driveIdx", "=", driveIdx)
+    .where("parentId", "in", folderIds)
+    .where(
+      "id",
+      "not in",
+      db
+        .selectFrom(
+          sql<{ value: string }>`json_each(${JSON.stringify(files.map((f) => f.id))})`.as("j"),
+        )
+        .select(sql<string>`j.value`.as("id")),
+    )
+    .where(guard);
 }
 
 function deleteItem(driveIdx: number, id: string, guard: Guard) {
@@ -318,11 +331,8 @@ function changeStatements(
     }
   }
 
-  // The feed's rows join the crawl that is current, so the end of that crawl keeps them.
   return [
-    ...chunks(rows, ROWS_PER_INSERT).map((chunk) =>
-      upsertItems(driveIdx, currentEpoch(driveIdx), chunk, guard),
-    ),
+    ...chunks(rows, ROWS_PER_INSERT).map((chunk) => upsertItems(driveIdx, chunk, guard)),
     ...statements,
   ];
 }
@@ -366,8 +376,9 @@ export async function startCrawl(
   return started[0] ? { type: "step", driveIdx, epoch: started[0].epoch } : null;
 }
 
-// Lists the children of the next pending folders and writes them in one transaction: their rows,
-// stamped with the crawl's epoch, the folders off the pending list and their subfolders onto it.
+// Lists the children of the next pending folders and writes them in one transaction: the rows that
+// changed, the deletion of the children no longer listed, the folders off the pending list and
+// their subfolders onto it.
 // The list is empty only when every folder is listed, and then the crawl ends. Returns the next
 // step, or null when the crawl ended or the message belongs to an older crawl.
 export async function crawlStep(
@@ -408,7 +419,8 @@ export async function crawlStep(
   const guard = stateStill(driveIdx, { epoch, status: "crawling" });
 
   await batch(env.DB, [
-    ...chunks(rows, ROWS_PER_INSERT).map((chunk) => upsertItems(driveIdx, epoch, chunk, guard)),
+    deleteUnlisted(driveIdx, folderIds, files, guard),
+    ...chunks(rows, ROWS_PER_INSERT).map((chunk) => upsertItems(driveIdx, chunk, guard)),
     db
       .deleteFrom("crawlPending")
       .where("driveIdx", "=", driveIdx)
@@ -440,9 +452,35 @@ export async function crawlStep(
   return { type: "step", driveIdx, epoch };
 }
 
-// Ends the crawl once no folder is pending: deletes the rows no step of this crawl listed, marks
-// the drive crawled and replays the change feed from the token the crawl started at. Only the
-// current crawl can end, so a late step of an older one deletes nothing.
+// Deletes the rows the root no longer reaches: the subtree of a folder a step found deleted, which
+// no step lists, and files the change feed wrote outside the root.
+function deleteUnreachable(driveIdx: number, guard: Guard) {
+  return db
+    .withRecursive("live(id)", (qb) =>
+      qb
+        .selectFrom("syncState")
+        .select("rootId as id")
+        .where("driveIdx", "=", driveIdx)
+        .union(
+          // CROSS JOIN fixes live as the outer loop, so each reached folder looks up its children
+          // through idx_di_siblings. With an inner join SQLite scans the whole drive per folder.
+          qb
+            .selectFrom("live")
+            .crossJoin("driveItems")
+            .select("driveItems.id")
+            .where("driveItems.driveIdx", "=", driveIdx)
+            .whereRef("driveItems.parentId", "=", "live.id"),
+        ),
+    )
+    .deleteFrom("driveItems")
+    .where("driveIdx", "=", driveIdx)
+    .where("id", "not in", (eb) => eb.selectFrom("live").select("live.id"))
+    .where(guard);
+}
+
+// Ends the crawl once no folder is pending: deletes what the root no longer reaches, marks the
+// drive crawled and replays the change feed from the token the crawl started at. Only the current
+// crawl can end, so a late step of an older one deletes nothing.
 async function finishCrawl(driveIdx: number, epoch: number, env: CloudEnv["Bindings"]) {
   const [ended] = await batch(env.DB, [
     db
@@ -459,20 +497,16 @@ async function finishCrawl(driveIdx: number, epoch: number, env: CloudEnv["Bindi
         ),
       )
       .returning("driveIdx"),
-    db
-      .deleteFrom("driveItems")
-      .where("driveIdx", "=", driveIdx)
-      .where("epoch", "<", epoch)
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("syncState")
-            .select("driveIdx")
-            .where("driveIdx", "=", driveIdx)
-            .where("epoch", "=", epoch)
-            .where("status", "!=", "crawling"),
-        ),
-      ),
+    deleteUnreachable(
+      driveIdx,
+      sql<SqlBool>`exists ${db
+        .selectFrom("syncState")
+        .select("driveIdx")
+        .where("driveIdx", "=", driveIdx)
+        .where("epoch", "=", epoch)
+        .where("status", "=", "idle")
+        .where("rootId", "is not", null)}`,
+    ),
   ]);
 
   if (ended.length > 0) {

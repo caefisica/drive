@@ -19,15 +19,22 @@ const ROOT = "0ARoot";
 const FOLDERS = 100;
 const FILES_PER_FOLDER = 30;
 const BUDGET = FILES_PER_FOLDER * 5;
+// A crawl step reads each listed file twice more: to compare it with its stored row, and to find
+// the stored children its listing lacks.
+const STEP_BUDGET = FILES_PER_FOLDER * 8;
 const creds = { name: "d", clientId: "c", clientSecret: "s", refreshToken: "r" };
 
 let env: Parameters<typeof readPath>[2];
 let rowsRead = 0;
+let rowsWritten = 0;
 
-type Result = { meta?: { rows_read?: number } };
+type Result = { meta?: { rows_read?: number; rows_written?: number } };
 
 function counted<R extends Result | Result[]>(results: R): R {
-  for (const result of [results].flat()) rowsRead += result.meta?.rows_read ?? 0;
+  for (const result of [results].flat()) {
+    rowsRead += result.meta?.rows_read ?? 0;
+    rowsWritten += result.meta?.rows_written ?? 0;
+  }
   return results;
 }
 
@@ -45,7 +52,7 @@ function meteredStatement(statement: D1PreparedStatement): D1PreparedStatement {
   });
 }
 
-// Adds up `meta.rows_read` of every statement run through the binding, a batch or a session.
+// Adds up `meta.rows_read` and `meta.rows_written` of every statement run through the binding, a batch or a session.
 function metered<T extends D1Database | D1DatabaseSession>(d1: T): T {
   return new Proxy(d1, {
     get(target, key) {
@@ -100,7 +107,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("rows read per request", () => {
+describe("rows billed per request", () => {
   it("a folder page reads its path and its listing", async () => {
     const rows = await rowsReadBy(() => readPath(0, ["Folder 42"], env, { list: true }));
 
@@ -140,10 +147,49 @@ describe("rows read per request", () => {
     const rows = await rowsReadBy(() => crawlStep({ type: "step", driveIdx: 0, epoch: 1 }, env));
     const listed = await all(
       env.DB,
-      db.selectFrom("driveItems").select("id").where("parentId", "=", "F42").where("epoch", "=", 1),
+      db.selectFrom("driveItems").select("id").where("parentId", "=", "F42"),
     );
 
     expect(listed).toHaveLength(FILES_PER_FOLDER);
-    expect(rows).toBeLessThan(BUDGET);
+    expect(rows).toBeLessThan(STEP_BUDGET);
+  });
+
+  it("a crawl step of an unchanged folder writes no item row", async () => {
+    const fake = new FakeDrive(ROOT);
+    fake.install();
+    fake.put(
+      ...Array.from({ length: FILES_PER_FOLDER }, (_, i) =>
+        file(`F42-${i}`, `notes 42 ${i}.pdf`, "F42"),
+      ),
+    );
+    await all(
+      env.DB,
+      db.updateTable("syncState").set({ status: "crawling", epoch: 1 }).where("driveIdx", "=", 0),
+    );
+    const step = () => crawlStep({ type: "step", driveIdx: 0, epoch: 1 }, env);
+    await insertRows(env.DB, "crawlPending", { driveIdx: 0, folderId: "F42" });
+    await step();
+    await insertRows(env.DB, "crawlPending", { driveIdx: 0, folderId: "F42" });
+
+    rowsWritten = 0;
+    await step();
+
+    // What remains is the folder off the pending list and the crawl's progress stamp.
+    expect(rowsWritten).toBeLessThan(FILES_PER_FOLDER / 5);
+  });
+
+  it("the last crawl step reads the drive a few times, not once per folder", async () => {
+    new FakeDrive(ROOT).install();
+    await all(
+      env.DB,
+      db.updateTable("syncState").set({ status: "crawling", epoch: 1 }).where("driveIdx", "=", 0),
+    );
+    await all(env.DB, db.deleteFrom("crawlPending"));
+
+    const rows = await rowsReadBy(() => crawlStep({ type: "step", driveIdx: 0, epoch: 1 }, env));
+    const kept = await all(env.DB, db.selectFrom("driveItems").select("id"));
+
+    expect(kept).toHaveLength(FOLDERS * (FILES_PER_FOLDER + 1));
+    expect(rows).toBeLessThan(FOLDERS * (FILES_PER_FOLDER + 1) * 8);
   });
 });
