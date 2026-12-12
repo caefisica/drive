@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { getAccessToken, listChildren, resolveFolderId } from "./google-drive";
+import { getAccessToken, listChildren, resolveFolderId, tokenCacheKey } from "./google-drive";
 import { FakeDrive, file, folder } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 
@@ -112,17 +112,30 @@ describe("getAccessToken", () => {
     const fresh = freshDrive("concurrent");
 
     await Promise.all([1, 2, 3].map(() => getAccessToken(0, fresh)));
-    await env.KV.delete("auth:0:token");
+    await env.KV.delete(await tokenCacheKey({ idx: 0, refreshToken: "concurrent" }));
     expect(await getAccessToken(0, fresh)).toBe("access");
 
     expect(refreshCalls()).toHaveLength(1);
   });
 
   it("takes a token another isolate stored in KV instead of asking Google", async () => {
-    await env.KV.put("auth:0:token", JSON.stringify({ token: "shared", exp: Date.now() + 60_000 }));
+    await env.KV.put(
+      await tokenCacheKey({ idx: 0, refreshToken: "from-kv" }),
+      JSON.stringify({ token: "shared", exp: Date.now() + 60_000 }),
+    );
 
     expect(await getAccessToken(0, freshDrive("from-kv"))).toBe("shared");
     expect(refreshCalls()).toHaveLength(0);
+  });
+
+  it("asks Google when the drive's credentials changed since another isolate cached a token", async () => {
+    await env.KV.put(
+      await tokenCacheKey({ idx: 0, refreshToken: "old-account" }),
+      JSON.stringify({ token: "old", exp: Date.now() + 60_000 }),
+    );
+
+    expect(await getAccessToken(0, freshDrive("new-account"))).toBe("access");
+    expect(refreshCalls()).toHaveLength(1);
   });
 
   it("asks Google again after a failed refresh", async () => {

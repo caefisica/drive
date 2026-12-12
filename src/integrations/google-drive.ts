@@ -60,11 +60,24 @@ export async function getAccessToken(driveIdx: number, env: CloudEnv["Bindings"]
   return (await load).token;
 }
 
+// The KV key names a digest of the refresh token, so new credentials for a drive never read the
+// access token cached for the old ones. The digest keeps the refresh token itself out of KV.
+export async function tokenCacheKey(drive: Pick<DriveConfig, "idx" | "refreshToken">) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(drive.refreshToken),
+  );
+  const hex = [...new Uint8Array(digest).slice(0, 8)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `auth:${drive.idx}:${hex}`;
+}
+
 async function loadAccessToken(
   drive: DriveConfig,
   env: CloudEnv["Bindings"],
 ): Promise<CachedToken> {
-  const cacheKey = `auth:${drive.idx}:token`;
+  const cacheKey = await tokenCacheKey(drive);
   const cached = await env.KV.get<CachedToken>(cacheKey, "json");
   if (cached && cached.exp > Date.now()) return cached;
 
