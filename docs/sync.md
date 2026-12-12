@@ -40,12 +40,15 @@ dropped.
   Drive's current change token. One batch stores both, raises the drive's
   `epoch` by one and puts the root alone on the `crawl_pending` list.
 - `step` lists the children of up to 20 pending folders with one Drive query.
-  One batch upserts every child stamped with the crawl's `epoch`, takes the
-  listed folders off the list and puts their subfolders on it. A step whose
-  `epoch` is not the drive's current one does nothing.
-- The step that finds the list empty ends the crawl. It deletes the drive's rows
-  with an older `epoch`, which are the files no step listed, sets `crawled_at`
-  and replays the change feed from the token the start took.
+  One batch deletes the stored children of those folders that the listing lacks,
+  inserts new children and updates the rows that differ from the listing, takes
+  the listed folders off the list and puts their subfolders on it. A child that
+  matches its row writes nothing, so a crawl of an unchanged drive writes only
+  its own progress. A step whose `epoch` is not the drive's current one does
+  nothing.
+- The step that finds the list empty ends the crawl. It deletes the rows the
+  root no longer reaches, such as the contents of a folder a step found deleted,
+  sets `crawled_at` and replays the change feed from the token the start took.
 
 `syncDrive` queues `start` for a drive that has no change token. The
 [conditions](architecture.md#when-a-crawl-message-is-queued) keep overlapping
@@ -59,9 +62,9 @@ Crawl a drive again by clearing its change token. The next cron tick queues
 vp exec void db execute --remote "UPDATE sync_state SET page_token = NULL WHERE drive_idx = 0"
 ```
 
-Pages keep serving the previous crawl's rows until the new crawl ends. The
-change feed waits while a crawl runs, so changes made meanwhile show when the
-crawl ends.
+Pages keep serving the drive while a crawl runs, and each folder shows its new
+listing once a step has listed it. The change feed waits while a crawl runs, so
+changes made meanwhile show when the crawl ends.
 
 ## Incremental sync
 
