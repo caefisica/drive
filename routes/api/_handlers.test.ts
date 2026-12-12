@@ -132,10 +132,12 @@ describe("GET /api/stream/:fileId for an MP4", () => {
     "free",
     Array.from({ length: 8 }, () => 0),
   );
-  const samples = Array.from({ length: 4000 }, (_, i) => (i * 7) % 251);
+  // Longer than the probe's first read, so the moov is not in it.
+  const samples = Array.from({ length: 70_000 }, (_, i) => (i * 7) % 251);
   const mdatStart = ftyp.length + free.length;
   const mdat = box("mdat", samples);
-  const chunks = [0, 1000, 2000, 3990].map((k) => mdatStart + 8 + k);
+  const moovStart = mdatStart + mdat.length;
+  const chunks = [0, 1000, 40_000, 69_990].map((k) => mdatStart + 8 + k);
   // Two tracks, one with 32-bit offsets and one with 64-bit offsets, around a header box.
   const moov = (...extra: number[][]) =>
     box(
@@ -207,10 +209,18 @@ describe("GET /api/stream/:fileId for an MP4", () => {
         moovEnd.subarray(chunks[i], chunks[i]! + 10),
       );
     });
-    const moovReads = upstream.mock.calls.filter(([, init]) =>
-      new Headers(init?.headers).get("Range")?.startsWith(`bytes=${mdatStart + mdat.length}-`),
+    // The probe reads the head and then the tail with the moov; the answer adds the stored parts.
+    const reads = upstream.mock.calls.flatMap(
+      ([, init]) => new Headers(init?.headers).get("Range") ?? [],
     );
-    expect(moovReads, "the answer reuses the moov the probe read").toHaveLength(1);
+    expect(reads.sort()).toEqual(
+      [
+        "bytes=0-65535",
+        `bytes=${moovStart}-${moovEnd.length - 1}`,
+        `bytes=0-${mdatStart - 1}`,
+        `bytes=${mdatStart}-${moovStart - 1}`,
+      ].sort(),
+    );
   });
 
   it.each([
