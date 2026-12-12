@@ -8,11 +8,13 @@ const props = defineProps<Props>();
 <template>
   <div class="flex flex-col gap-4">
     <h1 class="text-sm font-mono text-fg-muted">
-      results for <span class="text-fg">"{{ props.q }}"</span>
+      Resultados para <span class="text-fg">"{{ props.q }}"</span>
     </h1>
 
     <p v-if="props.error" class="text-sm font-mono text-fg-muted">{{ props.error }}</p>
-    <p v-else-if="props.hits.length === 0" class="text-sm font-mono text-fg-muted">no results</p>
+    <p v-else-if="props.hits.length === 0" class="text-sm font-mono text-fg-muted">
+      Sin resultados.
+    </p>
 
     <ul v-else class="table-shell">
       <li

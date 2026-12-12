@@ -19,8 +19,8 @@ describes how they avoid conflicting writes.
 A new drive needs no setup. The first cron tick or webhook for it queues a crawl
 that indexes every folder, and later ticks apply only what changed. Until the
 crawl has read every folder, the drive's home and folder pages answer 503 with
-the message "not indexed yet". Visitors who reload a few minutes later see the
-drive.
+an error page that asks the visitor to come back in a few minutes
+([listing.ts](../src/services/listing.ts)).
 
 ## Crawl queue
 

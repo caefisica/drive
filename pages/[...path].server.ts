@@ -1,17 +1,30 @@
-import { defineHandler } from "void";
+import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
-import { notCrawledResponse } from "#src/services/listing";
-import { loadPage, parsePagePath } from "#src/services/page";
+import { notCrawledError } from "#src/services/listing";
+import { loadPage, parsePagePath, type ShownPage } from "#src/services/page";
 
 export type Props = InferProps<typeof loader>;
 
+// Props hold one key, `page`, whatever its type. Void declares a page component's props once, from
+// the keys of the first props it renders, so a key that only some page types carry would be
+// dropped on every later page of another type.
 export const loader = defineHandler(async (c) => {
   const raw = c.req.param("path") ?? "";
   const request = parsePagePath(raw);
-  if (!request) return c.json({ error: "not found" }, 404);
+  if (!request) return c.notFound();
 
   const page = await loadPage(request, raw, c.req.header("cookie"), c.env);
-  if (page.type === "not-crawled") return notCrawledResponse();
-  if (page.type === "not-found") return c.json({ error: "not found" }, 404);
-  return page;
+  if (page.type === "not-crawled") throw notCrawledError();
+  if (page.type === "not-found") return c.notFound();
+  return { page };
 });
+
+export const head = defineHead<{ page: ShownPage }>((_c, { page }) => ({
+  title: pageTitle(page),
+}));
+
+function pageTitle(page: ShownPage): string {
+  if (page.type === "locked") return "Carpeta protegida";
+  if (page.type === "file") return page.file.name;
+  return page.segments.at(-1) ?? page.drive.name;
+}

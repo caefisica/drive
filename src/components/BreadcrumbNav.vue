@@ -20,7 +20,7 @@ const crumbs = computed(() => {
 </script>
 
 <template>
-  <nav aria-label="breadcrumb" class="flex items-center gap-1 text-sm text-fg-muted flex-wrap">
+  <nav aria-label="Ruta" class="flex items-center gap-1 text-sm text-fg-muted flex-wrap min-w-0">
     <template v-for="(crumb, i) in crumbs" :key="crumb.href">
       <span v-if="i > 0" class="text-fg-subtle" aria-hidden="true">/</span>
       <Link

@@ -8,7 +8,10 @@ import {
 
 export default defineConfig({
   presets: [
-    presetWind4(),
+    // Dark is the default theme; `data-theme="light"` on the root turns it off (src/styles/app.css).
+    presetWind4({
+      dark: { dark: ':root:not([data-theme="light"])', light: ':root[data-theme="light"]' },
+    }),
     presetIcons({
       extraProperties: {
         display: "inline-block",
@@ -47,7 +50,9 @@ export default defineConfig({
     },
   },
   shortcuts: [
-    ["container", "max-w-5xl mx-auto px-4 sm:px-6"],
+    // `w-full` keeps the width fixed where the container is a flex item, as `main` is: auto
+    // margins alone would shrink it to its content, so each folder would get its own width.
+    ["container", "w-full max-w-5xl mx-auto px-4 sm:px-6"],
     ["flex-split", "flex items-center justify-between"],
     ["focus-ring", "outline-none focus-visible:(ring-2 ring-fg/50 ring-offset-2 ring-offset-bg)"],
     ["surface", "rounded-xl border border-border bg-bg-subtle"],

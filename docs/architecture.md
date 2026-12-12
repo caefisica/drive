@@ -81,6 +81,13 @@ ships no Oniguruma WASM. A larger file is offered only as a download.
 The loader's props reach the browser as JSON, so they carry only each drive's
 `idx`, `name` and `kind`, never its credentials.
 
+A page loader returns exactly one prop, `page`, whose `type` says what to show.
+Void declares a page component's props from the keys of the first props it
+renders, once per Worker isolate and once per browser session. A loader whose
+answers had different keys would push a later page's props into attributes and
+break its render. A missing path renders `pages/_not-found.vue`, and a drive
+without a finished crawl renders `pages/_error.vue` with status 503.
+
 File bytes reach the browser through `/api/stream/<fileId>?d=<drive>&t=<token>`,
 which verifies the token and fetches the bytes with the drive's access token.
 `d` must be a non-negative integer, or the route answers 400.

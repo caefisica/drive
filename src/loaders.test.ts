@@ -142,6 +142,14 @@ async function render(app: Hono<CloudEnv>, path: string, cookie?: string, bindin
   return response;
 }
 
+// Void fixes a page component's prop keys at its first render, so every answer of a page loader
+// must have the same keys: exactly `page`.
+async function pageOf<T = Record<string, unknown>>(response: Response): Promise<T> {
+  const body = await response.json<Record<string, unknown>>();
+  expect(Object.keys(body)).toEqual(["page"]);
+  return body.page as T;
+}
+
 // Every `drive` and `drives` prop is one drive's public part, with nothing else.
 function expectOnlyPublicDrives(props: Record<string, unknown>) {
   const sent = [props.drive, ...(props.drives as unknown[])] as Array<Record<string, unknown>>;
@@ -210,7 +218,7 @@ describe("page loaders", () => {
       ? await signUnlockCookie([{ d: 0, f: c.unlocked }], UNLOCK_SECRET)
       : undefined;
     const cookie = unlockCookie ? `drive_unlock=${encodeURIComponent(unlockCookie)}` : undefined;
-    const props = await (await render(c.app(), c.path, cookie)).json<Record<string, unknown>>();
+    const props = await pageOf(await render(c.app(), c.path, cookie));
 
     expect(props.type).toBe(c.type);
     expectOnlyPublicDrives(props);
@@ -221,13 +229,13 @@ describe("page loaders", () => {
     const env = { DRIVES: "[]", KV: kv, UNLOCK_SECRET };
     const response = await indexApp.request("/", {}, env);
 
-    expect(await response.json()).toEqual({ type: "no-config" });
+    expect(await pageOf(response)).toEqual({ type: "no-config" });
   });
 
   it("show the password form on the home page when the first drive's root is locked", async () => {
     await lock("root");
 
-    const props = await (await render(indexApp, "/")).json<Record<string, unknown>>();
+    const props = await pageOf(await render(indexApp, "/"));
 
     expect(props).toMatchObject({ type: "locked", driveIdx: 0, folderId: "root" });
     expect(props).not.toHaveProperty("items");
@@ -241,13 +249,13 @@ describe("page loaders", () => {
 
     const response = await render(indexApp, "/", `drive_unlock=${encodeURIComponent(cookie)}`);
 
-    expect(await response.json()).toMatchObject({ type: "directory", driveIdx: 0 });
+    expect(await pageOf(response)).toMatchObject({ type: "directory", driveIdx: 0 });
   });
 
   it("lock a folder page under a locked drive root", async () => {
     await lock("root");
 
-    const props = await (await render(pathApp, "/0/docs/")).json<Record<string, unknown>>();
+    const props = await pageOf(await render(pathApp, "/0/docs/"));
 
     expect(props).toMatchObject({ type: "locked", folderId: "root" });
   });
@@ -271,7 +279,6 @@ describe("page loaders", () => {
       const response = await render(pathApp, path);
 
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "not found" });
     },
   );
 
@@ -286,7 +293,7 @@ describe("page loaders", () => {
   ])("list $page from the index, without a KV put or a Google request", async (c) => {
     const recorded = recordPuts();
     const response = await render(c.app(), c.path, undefined, recorded.kv);
-    const props = await response.json<{ items: Array<{ name: string }> }>();
+    const props = await pageOf<{ items: Array<{ name: string }> }>(response);
 
     expect(response.status).toBe(200);
     expect(props.items.map((item) => item.name)).toEqual(c.names);
@@ -303,15 +310,13 @@ describe("page loaders", () => {
     const response = await render(c.app(), c.path);
 
     expect(response.status).toBe(503);
-    expect(await response.json<{ error: string }>()).toEqual({
-      error: expect.stringContaining("not indexed yet"),
-    });
+    expect(await response.text()).toContain("todavía se está leyendo");
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("offer an export for a Docs file and none for a Form", async () => {
-    const doc = await (await render(pathApp, "/0/docs/notes")).json<Record<string, unknown>>();
-    const form = await (await render(pathApp, "/0/docs/survey")).json<Record<string, unknown>>();
+    const doc = await pageOf(await render(pathApp, "/0/docs/notes"));
+    const form = await pageOf(await render(pathApp, "/0/docs/survey"));
 
     expect(doc).toMatchObject({ type: "file", exportExt: ".docx" });
     expect(doc.exportUrl).toMatch(/^\/api\/export\/notes\?d=0&t=/);
@@ -319,8 +324,8 @@ describe("page loaders", () => {
   });
 
   it("highlight a code file and render a Markdown file", async () => {
-    const code = await (await render(pathApp, "/0/code/main.py")).json<Record<string, string>>();
-    const guide = await (await render(pathApp, "/0/code/guide.md")).json<Record<string, string>>();
+    const code = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
+    const guide = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/guide.md"));
 
     expect(code.renderedHtml).toContain('class="shiki github-dark"');
     expect(code.renderedHtml).toContain("# hello");
@@ -338,8 +343,8 @@ describe("page loaders", () => {
       all(d1, db.updateTable("driveItems").set({ modifiedTime: time }).where("id", "=", "script"));
 
     await setModified(1);
-    const first = await (await render(pathApp, "/0/code/main.py")).json<Record<string, string>>();
-    const again = await (await render(pathApp, "/0/code/main.py")).json<Record<string, string>>();
+    const first = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
+    const again = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
 
     expect(again.renderedHtml).toBe(first.renderedHtml);
     expect(mediaRequests()).toBe(1);
@@ -351,7 +356,7 @@ describe("page loaders", () => {
   });
 
   it("skip the preview of a file over the size cap, without fetching it", async () => {
-    const dump = await (await render(pathApp, "/0/code/dump.sql")).json<Record<string, unknown>>();
+    const dump = await pageOf(await render(pathApp, "/0/code/dump.sql"));
 
     expect(dump).toMatchObject({ type: "file", renderedHtml: null });
     expect(fetch).not.toHaveBeenCalled();
