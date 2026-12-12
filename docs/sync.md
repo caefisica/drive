@@ -78,8 +78,10 @@ last page it sets the status to `idle`. On an error it sets the status to
 ### Cron
 
 [crons/sync.ts](../crons/sync.ts) runs every 15 minutes (`*/15 * * * *`). It
-calls `syncDrive` for every configured drive in parallel and logs the drives
-that fail.
+calls `syncDrive` for every configured drive in parallel. Every drive runs to
+the end, and when any of them fails the handler throws, so Cloudflare records
+the tick as an error. A drive's `status` cannot show a failure that blocks D1
+writes, such as the daily write limit, because writing `error` fails too.
 
 ### Webhook
 
