@@ -4,12 +4,14 @@ import "virtual:uno.css";
 import "../src/styles/app.css";
 import { Link } from "@void/vue";
 
+// The server cannot know the theme; the head script in void.config.ts sets it before paint.
 const theme = ref<"dark" | "light">("dark");
-const searchQuery = ref("");
+const query = ref("");
 
 function toggleTheme() {
   theme.value = theme.value === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = theme.value;
+  localStorage.setItem("theme", theme.value);
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -23,27 +25,15 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  const saved = localStorage.getItem("theme") as "dark" | "light" | null;
-  if (saved) {
-    theme.value = saved;
-    document.documentElement.dataset.theme = saved;
-  }
+  theme.value = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  if (location.pathname === "/search")
+    query.value = new URLSearchParams(location.search).get("q") ?? "";
   document.addEventListener("keydown", onKeydown);
 });
 
 onUnmounted(() => {
   document.removeEventListener("keydown", onKeydown);
 });
-
-function onThemeChange() {
-  localStorage.setItem("theme", theme.value);
-}
-
-function onSearch(e: Event) {
-  e.preventDefault();
-  const q = searchQuery.value.trim();
-  if (q) window.location.href = `/search?q=${encodeURIComponent(q)}`;
-}
 </script>
 
 <template>
@@ -58,17 +48,22 @@ function onSearch(e: Event) {
           drive
         </Link>
 
-        <form class="flex-1 max-w-md" @submit="onSearch">
+        <form action="/search" method="get" role="search" class="flex-1 max-w-md">
           <div class="relative">
             <span
               class="absolute left-3 top-1/2 -translate-y-1/2 i-lucide:search w-3.5 h-3.5 text-fg-subtle pointer-events-none"
+              aria-hidden="true"
             />
             <input
               id="drive-search"
-              v-model="searchQuery"
+              v-model="query"
+              name="q"
               type="search"
-              placeholder="search files..."
-              class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-bg-subtle text-fg placeholder:text-fg-subtle text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/50"
+              required
+              minlength="3"
+              placeholder="Buscar archivos..."
+              aria-label="Buscar archivos"
+              class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-bg-subtle text-fg placeholder:text-fg-subtle text-base sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/50"
             />
           </div>
         </form>
@@ -76,13 +71,14 @@ function onSearch(e: Event) {
         <button
           type="button"
           class="ml-auto flex items-center justify-center w-8 h-8 rounded-lg border border-border bg-bg-subtle text-fg-muted hover:border-border-hover hover:text-fg transition-colors"
-          :aria-label="`switch to ${theme === 'dark' ? 'light' : 'dark'} mode`"
-          @click="
-            toggleTheme();
-            onThemeChange();
-          "
+          :aria-label="theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'"
+          @click="toggleTheme"
         >
-          <span :class="theme === 'dark' ? 'i-lucide:sun' : 'i-lucide:moon'" class="w-4 h-4" />
+          <span
+            :class="theme === 'dark' ? 'i-lucide:sun' : 'i-lucide:moon'"
+            class="w-4 h-4"
+            aria-hidden="true"
+          />
         </button>
       </div>
     </header>
@@ -92,12 +88,8 @@ function onSearch(e: Event) {
     </main>
 
     <footer class="border-t border-border mt-8">
-      <div
-        class="container min-h-12 flex items-center justify-between text-fg-subtle text-xs font-mono"
-      >
-        <span>drive</span>
-        <span class="text-fg-subtle/60"><kbd>/</kbd> search</span>
-        <span>void + vite+</span>
+      <div class="container min-h-12 flex items-center text-fg-subtle text-xs font-mono">
+        <span class="hidden sm:inline"><kbd>/</kbd> para buscar</span>
       </div>
     </footer>
   </div>

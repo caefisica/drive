@@ -26,6 +26,7 @@
   "dependencies": {
     "@void/vue": "^1.14.0",
     "drizzle-orm": "^0.45.4",
+    "hono": "4.13.24",
     "kysely": "^0.29.9",
     "markdown-it": "^15.0.3",
     "shiki": "^4.6.1",

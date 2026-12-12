@@ -1,3 +1,4 @@
+import { HTTPException } from "hono/http-exception";
 import { sql } from "kysely";
 import type { CloudEnv } from "void";
 
@@ -208,11 +209,9 @@ export async function readPath(
   };
 }
 
-// The answer for a drive that has no finished crawl. A page loader returns it as it is: Void sends a
-// returned Response with a status of 300 or more unchanged, but ignores a status set on page props.
-export function notCrawledResponse(): Response {
-  return Response.json(
-    { error: "not indexed yet: the drive is still being read, try again in a few minutes" },
-    { status: 503, headers: { "retry-after": "300" } },
-  );
+// A page for a drive that has no finished crawl. Void shows `pages/_error.vue` with this message.
+export function notCrawledError(): HTTPException {
+  return new HTTPException(503, {
+    message: "Este drive todavía se está leyendo. Vuelve a intentarlo en unos minutos.",
+  });
 }

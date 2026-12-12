@@ -177,9 +177,9 @@ async function urlsOfIndex(): Promise<Record<string, string>> {
 // The URL names a visitor sees in a folder, from the page loader.
 async function listedUrlNames(path: string): Promise<string[]> {
   const response = await request(pathApp, path);
-  const props = await response.json<{ items: Array<{ urlName: string }> }>();
+  const { page } = await response.json<{ page: { items: Array<{ urlName: string }> } }>();
 
-  return props.items.map((item) => item.urlName);
+  return page.items.map((item) => item.urlName);
 }
 
 beforeAll(async () => {
@@ -269,7 +269,9 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     );
 
     // The folders list their files by the shortest name that resolves.
-    const home = await (await request(homeApp, "/")).json<{ items: Array<{ urlName: string }> }>();
+    const { page: home } = await (
+      await request(homeApp, "/")
+    ).json<{ page: { items: Array<{ urlName: string }> } }>();
     expect(home.items.map((item) => item.urlName).sort()).toEqual(
       [
         "Docs (dupID: D1)",

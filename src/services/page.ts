@@ -10,6 +10,15 @@ import { renderPreview } from "#src/services/preview";
 
 export type PageRequest = { driveIdx: number; segments: string[]; isDirectory: boolean };
 
+// What a browse page renders. Not-found and not-crawled never reach a component: the loader turns
+// them into Void's error pages.
+export type ShownPage = Exclude<
+  Awaited<ReturnType<typeof loadPage>>,
+  { type: "not-found" | "not-crawled" }
+>;
+export type DirectoryPage = Extract<ShownPage, { type: "directory" }>;
+export type FilePage = Extract<ShownPage, { type: "file" }>;
+
 // A browse URL is `/<drive>/<name>/<name>...`; a trailing slash or a bare drive asks for a folder.
 export function parsePagePath(raw: string): PageRequest | null {
   const parts = raw.replace(/^\//, "").split("/").filter(Boolean);

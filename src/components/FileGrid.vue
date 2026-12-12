@@ -40,13 +40,16 @@ function formatSize(bytes?: number | string): string {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
+// One fixed zone, so the server and the browser print the same day and hydration matches.
+const DATE = new Intl.DateTimeFormat("es-PE", {
+  timeZone: "America/Lima",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
 function formatDate(iso?: string): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return iso ? DATE.format(new Date(iso)) : "";
 }
 </script>
 
@@ -72,6 +75,6 @@ function formatDate(iso?: string): string {
       </span>
     </Link>
 
-    <p v-if="items.length === 0" class="text-sm text-fg-subtle py-8 text-center">empty folder</p>
+    <p v-if="items.length === 0" class="text-sm text-fg-subtle py-8 text-center">Carpeta vacía</p>
   </div>
 </template>
