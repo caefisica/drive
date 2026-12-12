@@ -80,10 +80,10 @@ const expectedUrls = {
   D2: `/0/Docs${sfx("D2")}/`,
   A1: `/0/Docs${sfx("D1")}/a.txt${sfx("A1")}`,
   A2: `/0/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
-  B1: `/0/Docs${sfx("D2")}/b.txt${sfx("B1")}`,
-  S1: `/0/Notes${sfx("S1")}/`,
-  N1: `/0/Notes${sfx("S1")}/notes.md${sfx("N1")}`,
-  T1: `/0/top2.txt${sfx("T1")}`,
+  B1: `/0/Docs${sfx("D2")}/b.txt`,
+  S1: `/0/Notes/`,
+  N1: `/0/Notes/notes.md`,
+  T1: `/0/top2.txt`,
   L1: `/0/x%20(dupID%3A%20z)${sfx("L1")}`,
 };
 
@@ -319,11 +319,11 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
 
     const urls = await urlsOfIndex();
     expect(urls).toMatchObject({
-      D1: `/0/Papers${sfx("D1")}/`,
-      A1: `/0/Papers${sfx("D1")}/a.txt${sfx("A1")}`,
-      S1: `/0/Papers${sfx("D1")}/Sub${sfx("S1")}/`,
-      N1: `/0/Papers${sfx("D1")}/Sub${sfx("S1")}/notes.md${sfx("N1")}`,
-      T1: `/0/top.txt${sfx("T1")}`,
+      D1: `/0/Papers/`,
+      A1: `/0/Papers/a.txt`,
+      S1: `/0/Papers/Sub/`,
+      N1: `/0/Papers/Sub/notes.md`,
+      T1: `/0/top.txt`,
     });
   });
 
@@ -335,29 +335,32 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     await runIncrementalSync(0, env as never);
 
     expect(await urlsOfIndex()).toMatchObject({
-      S1: `/0/Zone${sfx("Z")}/Sub${sfx("S1")}/`,
-      N1: `/0/Zone${sfx("Z")}/Sub${sfx("S1")}/notes.md${sfx("N1")}`,
+      S1: `/0/Zone/Sub/`,
+      N1: `/0/Zone/Sub/notes.md`,
     });
   });
 
-  it("keeps the URL of a file when a twin arrives and when the twin goes", async () => {
+  it("links a file by the name its folder lists while a twin arrives and goes", async () => {
     await init({ crawled: true });
-    const url = `/0/Docs${sfx("D1")}/a.txt${sfx("A1")}`;
-    const resolves = async () =>
+    const plain = "/0/Docs/a.txt";
+    const suffixed = `/0/Docs/a.txt${sfx("A1")}`;
+    const resolves = async (url: string) =>
       (await resolve(url.split("/").slice(2).map(decodeURIComponent)))?.finalId;
 
-    expect((await urlsOfIndex()).A1).toBe(url);
-    expect(await resolves()).toBe("A1");
+    expect((await urlsOfIndex()).A1).toBe(plain);
+    expect(await listedUrlNames("/0/Docs/")).toContain("a.txt");
 
     fake.put(file("A2", "a.txt", "D1"));
     await runIncrementalSync(0, env as never);
-    expect((await urlsOfIndex()).A1).toBe(url);
-    expect(await resolves()).toBe("A1");
+    expect((await urlsOfIndex()).A1).toBe(suffixed);
+    expect(await listedUrlNames("/0/Docs/")).toContain("a.txt (dupID: A1)");
+    expect(await resolves(suffixed)).toBe("A1");
 
+    // A suffixed link shared while the twin existed still leads to the file.
     fake.remove("A2");
     await runIncrementalSync(0, env as never);
-    expect((await urlsOfIndex()).A1).toBe(url);
-    expect(await resolves()).toBe("A1");
+    expect((await urlsOfIndex()).A1).toBe(plain);
+    expect(await resolves(suffixed)).toBe("A1");
   });
 
   it("lets a file recreated under a deleted file's name take its URL", async () => {
@@ -367,7 +370,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
 
     await runIncrementalSync(0, env as never);
 
-    expect(await urlsOfIndex()).toMatchObject({ T2: `/0/top.txt${sfx("T2")}` });
+    expect(await urlsOfIndex()).toMatchObject({ T2: "/0/top.txt" });
     expect(Object.keys(await urlsOfIndex())).not.toContain("T1");
   });
 
