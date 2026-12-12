@@ -1,0 +1,44 @@
+name: deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# A newer push waits for the running deploy instead of cancelling it mid-migration.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: https://drive.caefisica.workers.dev/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: bun install --frozen-lockfile
+      - name: void deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 165a663123262d8ba6c08e92cff7e056
+          CLOUDFLARE_WORKERS_SUBDOMAIN: caefisica
+        run: bunx void deploy --platform cloudflare
+      - name: smoke check
+        run: bun run smoke "$APP_URL"
+      # void deploy records the resources it created in void.lock.json. CI cannot commit it.
+      - name: lockfile drift
+        run: |
+          git diff --exit-code void.lock.json ||
+            echo "::warning::void deploy changed void.lock.json; commit its new content"

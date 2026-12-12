@@ -58,7 +58,13 @@ indexed yet". Optionally [register the webhook](sync.md#webhook).
 
 ## Updating
 
-`bun run release:app` applies pending migrations before it deploys. The index is
+A push to `master` deploys. [deploy.yml](../.github/workflows/deploy.yml) runs
+`bun run check`, then `void deploy` with the `CLOUDFLARE_API_TOKEN` secret, then
+`bun run smoke` against the live app. Run it again from the Actions tab to
+redeploy the same commit. The run warns when `void deploy` changed
+`void.lock.json`; commit the new file from a local deploy.
+
+`void deploy` applies pending migrations before it deploys. The index is
 disposable: a migration that changes what the crawl stores deletes every row of
 `drive_items`, `crawl_pending` and `sync_state`. The first cron tick after the
 deploy crawls every drive again. Pages answer 503 until each crawl ends, and

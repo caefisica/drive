@@ -29,14 +29,19 @@ migrations to a local database and serves on the port it prints.
 ## Checks
 
 ```sh
-bun run check  # build, lint, typecheck and test. Writes no tracked file
+bun run check  # build, lint, typecheck, test and smoke. Writes no tracked file
 bun run fix    # build, apply safe lint fixes and format every file
 ```
 
-`check` runs `build`, `lint`, `typecheck` and `test`, each also a script of its
-own. `build` comes first because it generates the `.void/tsconfig.json` that
-type-checking reads, so a fresh clone needs no extra step. Run `bun run build`
-before `typecheck` or `test` alone.
+`check` runs `build`, `lint`, `typecheck`, `test` and `smoke`, each also a
+script of its own. `build` comes first because it generates the
+`.void/tsconfig.json` that type-checking reads, so a fresh clone needs no extra
+step. Run `bun run build` before `typecheck` or `test` alone.
+
+`smoke` ([scripts/smoke.ts](../scripts/smoke.ts)) serves the build with
+`vp preview` on port 8790 and fails when the home page or a file it links under
+`/assets/` answers other than 200. `bun run smoke URL` checks a deployed app
+instead.
 
 The pre-commit hook runs `vp staged`, which runs `vp check --fix` on staged
 files ([vite.config.ts](../vite.config.ts)).

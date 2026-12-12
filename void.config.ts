@@ -1,6 +1,9 @@
 import { defineConfig } from "void/config";
 
 export default defineConfig({
+  head: {
+    link: [{ rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }],
+  },
   worker: {
     compatibility_date: "2026-08-30",
     compatibility_flags: ["nodejs_compat", "nodejs_als"],
