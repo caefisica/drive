@@ -89,7 +89,12 @@ beforeAll(() => {
 
 beforeEach(async () => {
   await clearTables(env.DB, "driveItems", "syncState", "crawlPending");
-  await insertRows(env.DB, "syncState", { driveIdx: 0, pageToken: "start", status: "idle" });
+  await insertRows(env.DB, "syncState", {
+    driveIdx: 0,
+    pageToken: "start",
+    status: "idle",
+    rootId: "root",
+  });
   tree = {};
   serveTree();
   sendCrawl.mockReset();
@@ -132,19 +137,39 @@ describe("runIncrementalSync", () => {
     expect(await stateOf()).toMatchObject({ pageToken: "next", status: "idle" });
   });
 
-  it("stores a changed file's own name and parent, whether or not its folder is indexed", async () => {
+  it("stores only changes under the root, an indexed folder or a folder the page brings in", async () => {
+    await insertRows(env.DB, "driveItems", [
+      { id: "known", driveIdx: 0, parentId: "root", name: "Known", mimeType: FOLDER },
+      { id: "left", driveIdx: 0, parentId: "known", name: "left.txt", mimeType: "text/plain" },
+    ]);
+    const folder = (id: string, parent: string): DriveChange => ({
+      fileId: id,
+      removed: false,
+      file: { id, name: id, mimeType: FOLDER, parents: [parent] },
+    });
     vi.mocked(fetchChanges).mockResolvedValueOnce(
-      page([change("f", "a.txt", "unindexed-folder"), change("g", "b.txt", "root")], {
-        newStartPageToken: "next",
-      }),
+      page(
+        [
+          // Listed before its folder, as a later edit to the folder moves it down the feed.
+          change("deep", "deep.txt", "new"),
+          folder("new", "known"),
+          change("top", "top.txt", "root"),
+          change("in", "in.txt", "known"),
+          change("private", "private.txt", "elsewhere"),
+          folder("outside", "elsewhere"),
+          change("under-outside", "x.txt", "outside"),
+          change("left", "left.txt", "elsewhere"),
+        ],
+        { newStartPageToken: "next" },
+      ),
     );
 
     await runIncrementalSync(0, env);
 
-    expect(await rowsOf(env.DB, "driveItems")).toEqual([
-      expect.objectContaining({ id: "f", name: "a.txt", parentId: "unindexed-folder" }),
-      expect.objectContaining({ id: "g", name: "b.txt", parentId: "root" }),
-    ]);
+    expect(await idsOf()).toEqual(["deep", "in", "known", "new", "top"]);
+    expect(await rowsOf(env.DB, "driveItems")).toContainEqual(
+      expect.objectContaining({ id: "deep", name: "deep.txt", parentId: "new" }),
+    );
   });
 
   it("stores a changed shortcut the way a crawl does", async () => {
@@ -175,22 +200,20 @@ describe("runIncrementalSync", () => {
   });
 
   it("follows a rename and a move of a file it already holds", async () => {
-    await insertRows(env.DB, "driveItems", {
-      id: "f",
-      driveIdx: 0,
-      parentId: "a",
-      name: "old.txt",
-      mimeType: "text/plain",
-    });
+    await insertRows(env.DB, "driveItems", [
+      { id: "a", driveIdx: 0, parentId: "root", name: "A", mimeType: FOLDER },
+      { id: "b", driveIdx: 0, parentId: "root", name: "B", mimeType: FOLDER },
+      { id: "f", driveIdx: 0, parentId: "a", name: "old.txt", mimeType: "text/plain" },
+    ]);
     vi.mocked(fetchChanges).mockResolvedValueOnce(
       page([change("f", "new.txt", "b")], { newStartPageToken: "next" }),
     );
 
     await runIncrementalSync(0, env);
 
-    expect(await rowsOf(env.DB, "driveItems")).toEqual([
+    expect(await rowsOf(env.DB, "driveItems")).toContainEqual(
       expect.objectContaining({ id: "f", name: "new.txt", parentId: "b" }),
-    ]);
+    );
   });
 
   it("does not index a password file, and drops a row renamed to that name", async () => {

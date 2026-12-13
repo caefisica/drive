@@ -74,11 +74,16 @@ changes made meanwhile show when the crawl ends.
 drive has a stored token and no crawl runs, it runs `runIncrementalSync`, which
 reads Drive's change feed from that token page by page. For each change it
 deletes the row of a removed or trashed file, and inserts or updates the row of
-any other file with its name and parent as Drive reports them. A renamed or
-moved folder is one row change, and the URLs below it follow. Each page is one
-D1 batch that writes the changes and moves the token to the next page. After the
-last page it sets the status to `idle`. On an error it sets the status to
-`error` and rethrows, and the next tick resumes from the last stored token.
+any other file with its name and parent as Drive reports them. Unless the drive
+is a shared drive, the feed covers the whole Google account, so a file is stored
+only when its parent is the drive's root, a folder the index holds, or a folder
+the same page brings in. Any other file is deleted from the index, which also
+drops a file moved out of the drive. A file whose folder arrives only in a later
+page stays out until the next crawl. A renamed or moved folder is one row
+change, and the URLs below it follow. Each page is one D1 batch that writes the
+changes and moves the token to the next page. After the last page it sets the
+status to `idle`. On an error it sets the status to `error` and rethrows, and
+the next tick resumes from the last stored token.
 
 ### Cron
 
