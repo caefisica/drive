@@ -92,17 +92,17 @@ describe("parseUrlName", () => {
 
 describe("urlPath", () => {
   it("ends a folder's path with a slash and a file's without", () => {
-    expect(urlPath(2, ["a", "b"], true)).toBe("/2/a/b/");
-    expect(urlPath(2, ["a", "b"], false)).toBe("/2/a/b");
+    expect(urlPath("docs", ["a", "b"], true)).toBe("/docs/a/b/");
+    expect(urlPath("docs", ["a", "b"], false)).toBe("/docs/a/b");
   });
 
   it("is the drive's own path with no names", () => {
-    expect(urlPath(2, [], true)).toBe("/2/");
+    expect(urlPath("docs", [], true)).toBe("/docs/");
   });
 
   it("encodes each name, so a slash or a hash stays inside its segment", () => {
-    expect(urlPath(0, ["a/b", "c#d", "e f (dupID: x)"], false)).toBe(
-      "/0/a%2Fb/c%23d/e%20f%20(dupID%3A%20x)",
+    expect(urlPath("docs", ["a/b", "c#d", "e f (dupID: x)"], false)).toBe(
+      "/docs/a%2Fb/c%23d/e%20f%20(dupID%3A%20x)",
     );
   });
 });

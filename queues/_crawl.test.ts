@@ -130,9 +130,9 @@ describe.each(cases)("crawl of $name", ({ config, root }) => {
     const urls = await itemUrls(rows, env as never);
 
     expect(Object.fromEntries(urls)).toEqual({
-      docs: "/0/docs/",
-      top: "/0/top.txt",
-      later: "/0/later.txt",
+      docs: "/d/docs/",
+      top: "/d/top.txt",
+      later: "/d/later.txt",
     });
     expect(new Set(rows.map((row) => row.parentId))).toEqual(new Set([root]));
   });

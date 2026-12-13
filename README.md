@@ -3,15 +3,16 @@
 A website that browses several Google Drives under one address. It runs on
 Cloudflare Workers, built with [Void](https://void.cloud) and Vue.
 
-Open `/0/` for the first drive, `/1/` for the second. Folders list as a grid.
-Files open in a viewer. Large files stream with range requests, so video and
-audio seek. Search finds files by name across all drives.
+Each drive has its own path, such as `/physics/`. Folders list as a grid. Files
+open in a viewer. Large files stream with range requests, so video and audio
+seek. Search finds files by name in one drive or in all of them.
 
 ```text
-/0/                       first drive, root folder
-/0/Lectures/week-1/       a folder
-/0/Lectures/week-1/a.mp4  a file, shown in the video player
-/search?q=week            files whose name contains "week"
+/                               redirects to the first drive
+/physics/                       a drive's root folder
+/physics/Lectures/week-1/       a folder
+/physics/Lectures/week-1/a.mp4  a file, shown in the video player
+/search?q=week                  files whose name contains "week"
 ```
 
 ## Run it

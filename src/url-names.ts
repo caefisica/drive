@@ -31,8 +31,8 @@ export function parseUrlName(segment: string): { name: string; id: string | null
   return match ? { name: match[1], id: match[2] } : { name: segment, id: null };
 }
 
-export function urlPath(driveIdx: number, urlNames: string[], isFolder: boolean): string {
-  const segments = [String(driveIdx), ...urlNames.map(encodeURIComponent)];
+export function urlPath(slug: string, urlNames: string[], isFolder: boolean): string {
+  const segments = [slug, ...urlNames.map(encodeURIComponent)];
 
   return `/${segments.join("/")}${isFolder || urlNames.length === 0 ? "/" : ""}`;
 }

@@ -5,9 +5,11 @@ What a visitor sees at each URL. The code path is in
 
 ## URLs
 
-A URL is the drive's index followed by one name per folder on the way down. A
-URL that ends in `/` is a folder. Any other URL is a file. `/` shows the first
-drive. `/api/search` is [search](#search).
+A URL is the drive's [slug](configuration.md#drive-id-and-slug) followed by one
+name per folder on the way down. A URL that ends in `/` is a folder. Any other
+URL is a file. `/` redirects to the first drive with a 302. A URL that starts
+with a drive's numeric id, such as `/0/docs/`, redirects to the same path under
+its slug with a 301. `/api/search` is [search](#search).
 
 ## Listings
 
@@ -54,7 +56,9 @@ Stream and export links expire at the end of the next whole hour. See
 
 The search box in the page header opens `/search?q=<text>`, a page that lists
 the results as links. `GET /api/search?q=<text>` returns the same results as
-JSON, `{"hits": [{"id", "driveIdx", "name", "url"}]}`.
+JSON, `{"hits": [{"id", "driveIdx", "name", "kind", "size", "url"}]}`. On a
+drive's pages the header box searches that drive, and the results page offers to
+search all drives.
 
 - It matches file and folder names that contain the text, ignoring case and
   accents.
@@ -64,8 +68,8 @@ JSON, `{"hits": [{"id", "driveIdx", "name", "url"}]}`.
   it.
 - It returns at most 50 results. Names where more search words start a word come
   first, then shorter names, then the rest by name.
-- `d=<drive index>` limits it to one drive. A `d` that is not a plain
-  non-negative integer answers 400.
+- `d=<slug or id>` limits it to one drive. A `d` that names no configured drive
+  answers 400.
 - A file named `.password` never appears.
 - A result links to the file through every folder name on the way, by the same
   URL names the folders list, so only [duplicate names](#duplicate-names) carry

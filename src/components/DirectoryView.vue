@@ -3,13 +3,11 @@ import { computed } from "vue";
 import type { DirectoryPage } from "#src/services/page";
 import FileGrid from "#src/components/FileGrid.vue";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
+import { urlPath } from "#src/url-names";
 
 const props = defineProps<{ page: DirectoryPage }>();
 
-const basePath = computed(
-  () =>
-    `/${props.page.driveIdx}/${props.page.segments.map((s) => `${encodeURIComponent(s)}/`).join("")}`,
-);
+const basePath = computed(() => urlPath(props.page.drive.slug, props.page.segments, true));
 const title = computed(() => props.page.segments.at(-1) ?? props.page.drive.name);
 const count = computed(() => {
   const n = props.page.items.length;
@@ -22,7 +20,7 @@ const count = computed(() => {
 
   <div class="flex flex-col gap-4">
     <div class="flex-split gap-4">
-      <BreadcrumbNav :drive-idx="page.driveIdx" :segments="page.segments" last-is-current />
+      <BreadcrumbNav :slug="page.drive.slug" :segments="page.segments" last-is-current />
       <span class="ml-auto text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
     </div>
 

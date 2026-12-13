@@ -1,7 +1,7 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 import { notCrawledError } from "#src/services/listing";
-import { loadPage, parsePagePath, type ShownPage } from "#src/services/page";
+import { loadPage, routePage, type ShownPage } from "#src/services/page";
 
 export type Props = InferProps<typeof loader>;
 
@@ -10,10 +10,11 @@ export type Props = InferProps<typeof loader>;
 // dropped on every later page of another type.
 export const loader = defineHandler(async (c) => {
   const raw = c.req.param("path") ?? "";
-  const request = parsePagePath(raw);
-  if (!request) return c.notFound();
+  const route = routePage(raw, c.env);
+  if (!route) return c.notFound();
+  if ("redirect" in route) return c.redirect(route.redirect, 301);
 
-  const page = await loadPage(request, raw, c.req.header("cookie"), c.env);
+  const page = await loadPage(route.request, raw, c.req.header("cookie"), c.env);
   if (page.type === "not-crawled") throw notCrawledError(c);
   if (page.type === "not-found") return c.notFound();
   return { page };

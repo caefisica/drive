@@ -25,7 +25,7 @@ const WEBHOOK_SECRET = "test-webhook-secret";
 
 function request(path: string, init?: RequestInit, webhookSecret?: string) {
   const env = {
-    DRIVES: JSON.stringify([drive, drive]),
+    DRIVES: JSON.stringify([drive, { ...drive, name: "e" }]),
     DB: bindings().DB,
     KV: bindings().KV,
     UNLOCK_LIMITER: bindings().UNLOCK_LIMITER,

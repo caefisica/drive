@@ -48,7 +48,6 @@ let env: Record<string, unknown>;
 let fake: FakeDrive;
 let webhookApp: Hono<CloudEnv>;
 let pathApp: Hono<CloudEnv>;
-let homeApp: Hono<CloudEnv>;
 let searchApp: Hono<CloudEnv>;
 
 const sfx = (id: string) => `%20(dupID%3A%20${id})`;
@@ -76,15 +75,15 @@ function mutate(root: string) {
 }
 
 const expectedUrls = {
-  D1: `/0/Docs${sfx("D1")}/`,
-  D2: `/0/Docs${sfx("D2")}/`,
-  A1: `/0/Docs${sfx("D1")}/a.txt${sfx("A1")}`,
-  A2: `/0/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
-  B1: `/0/Docs${sfx("D2")}/b.txt`,
-  S1: `/0/Notes/`,
-  N1: `/0/Notes/notes.md`,
-  T1: `/0/top2.txt`,
-  L1: `/0/x%20(dupID%3A%20z)${sfx("L1")}`,
+  D1: `/d/Docs${sfx("D1")}/`,
+  D2: `/d/Docs${sfx("D2")}/`,
+  A1: `/d/Docs${sfx("D1")}/a.txt${sfx("A1")}`,
+  A2: `/d/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
+  B1: `/d/Docs${sfx("D2")}/b.txt`,
+  S1: `/d/Notes/`,
+  N1: `/d/Notes/notes.md`,
+  T1: `/d/top2.txt`,
+  L1: `/d/x%20(dupID%3A%20z)${sfx("L1")}`,
 };
 
 async function consume(body: unknown) {
@@ -138,9 +137,9 @@ const writers = {
     expect(response.status).toBe(200);
   },
   browse: async () => {
-    await request(pathApp, "/0/");
-    await request(pathApp, `/0/Docs${sfx("D1")}/`);
-    await request(pathApp, `/0/Docs${sfx("D2")}/`);
+    await request(pathApp, "/d/");
+    await request(pathApp, `/d/Docs${sfx("D1")}/`);
+    await request(pathApp, `/d/Docs${sfx("D2")}/`);
   },
 };
 
@@ -187,7 +186,6 @@ beforeAll(async () => {
 
   const webhook = await import("../routes/api/webhook/[driveIdx]");
   const search = await import("../routes/api/search");
-  const index = await import("../pages/index.server");
   const path = await import("../pages/[...path].server");
   const respond = async (loader: (c: Context<CloudEnv>) => unknown, c: Context<CloudEnv>) => {
     const result = await loader(c);
@@ -199,7 +197,6 @@ beforeAll(async () => {
     async (c) => (await webhook.POST(c)) as Response,
   );
   searchApp = new Hono<CloudEnv>().get("/", async (c) => (await search.GET(c)) as Response);
-  homeApp = new Hono<CloudEnv>().get("/", (c) => respond(index.loader, c));
   pathApp = new Hono<CloudEnv>().get("/:path{.+}", (c) => respond(path.loader, c));
 });
 
@@ -269,10 +266,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     );
 
     // The folders list their files by the shortest name that resolves.
-    const { page: home } = await (
-      await request(homeApp, "/")
-    ).json<{ page: { items: Array<{ urlName: string }> } }>();
-    expect(home.items.map((item) => item.urlName).sort()).toEqual(
+    expect((await listedUrlNames("/d/")).sort()).toEqual(
       [
         "Docs (dupID: D1)",
         "Docs (dupID: D2)",
@@ -281,7 +275,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
         "x (dupID: z) (dupID: L1)",
       ].sort(),
     );
-    expect(await listedUrlNames(`/0/Docs${sfx("D1")}/`)).toEqual([
+    expect(await listedUrlNames(`/d/Docs${sfx("D1")}/`)).toEqual([
       "a.txt (dupID: A1)",
       "a.txt (dupID: A2)",
     ]);
@@ -319,11 +313,11 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
 
     const urls = await urlsOfIndex();
     expect(urls).toMatchObject({
-      D1: `/0/Papers/`,
-      A1: `/0/Papers/a.txt`,
-      S1: `/0/Papers/Sub/`,
-      N1: `/0/Papers/Sub/notes.md`,
-      T1: `/0/top.txt`,
+      D1: `/d/Papers/`,
+      A1: `/d/Papers/a.txt`,
+      S1: `/d/Papers/Sub/`,
+      N1: `/d/Papers/Sub/notes.md`,
+      T1: `/d/top.txt`,
     });
   });
 
@@ -335,25 +329,25 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     await runIncrementalSync(0, env as never);
 
     expect(await urlsOfIndex()).toMatchObject({
-      S1: `/0/Zone/Sub/`,
-      N1: `/0/Zone/Sub/notes.md`,
+      S1: `/d/Zone/Sub/`,
+      N1: `/d/Zone/Sub/notes.md`,
     });
   });
 
   it("links a file by the name its folder lists while a twin arrives and goes", async () => {
     await init({ crawled: true });
-    const plain = "/0/Docs/a.txt";
-    const suffixed = `/0/Docs/a.txt${sfx("A1")}`;
+    const plain = "/d/Docs/a.txt";
+    const suffixed = `/d/Docs/a.txt${sfx("A1")}`;
     const resolves = async (url: string) =>
       (await resolve(url.split("/").slice(2).map(decodeURIComponent)))?.finalId;
 
     expect((await urlsOfIndex()).A1).toBe(plain);
-    expect(await listedUrlNames("/0/Docs/")).toContain("a.txt");
+    expect(await listedUrlNames("/d/Docs/")).toContain("a.txt");
 
     fake.put(file("A2", "a.txt", "D1"));
     await runIncrementalSync(0, env as never);
     expect((await urlsOfIndex()).A1).toBe(suffixed);
-    expect(await listedUrlNames("/0/Docs/")).toContain("a.txt (dupID: A1)");
+    expect(await listedUrlNames("/d/Docs/")).toContain("a.txt (dupID: A1)");
     expect(await resolves(suffixed)).toBe("A1");
 
     // A suffixed link shared while the twin existed still leads to the file.
@@ -370,7 +364,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
 
     await runIncrementalSync(0, env as never);
 
-    expect(await urlsOfIndex()).toMatchObject({ T2: "/0/top.txt" });
+    expect(await urlsOfIndex()).toMatchObject({ T2: "/d/top.txt" });
     expect(Object.keys(await urlsOfIndex())).not.toContain("T1");
   });
 
@@ -380,7 +374,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
 
     await runIncrementalSync(0, env as never);
 
-    expect((await urlsOfIndex()).lost).toBe("/0/");
+    expect((await urlsOfIndex()).lost).toBe("/d/");
   });
 
   it("keeps a move made while a crawl's listing of the old folder was in flight", async () => {
@@ -437,8 +431,8 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     await runIncrementalSync(0, env as never);
 
     expect(await searchUrls("a.txt")).toEqual([
-      `/0/Docs${sfx("D1")}/a.txt${sfx("A1")}`,
-      `/0/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
+      `/d/Docs${sfx("D1")}/a.txt${sfx("A1")}`,
+      `/d/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
     ]);
   });
 });

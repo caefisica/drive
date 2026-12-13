@@ -112,7 +112,7 @@ describe("getAccessToken", () => {
     const fresh = freshDrive("concurrent");
 
     await Promise.all([1, 2, 3].map(() => getAccessToken(0, fresh)));
-    await env.KV.delete(await tokenCacheKey({ idx: 0, refreshToken: "concurrent" }));
+    await env.KV.delete(await tokenCacheKey({ id: 0, refreshToken: "concurrent" }));
     expect(await getAccessToken(0, fresh)).toBe("access");
 
     expect(refreshCalls()).toHaveLength(1);
@@ -120,7 +120,7 @@ describe("getAccessToken", () => {
 
   it("takes a token another isolate stored in KV instead of asking Google", async () => {
     await env.KV.put(
-      await tokenCacheKey({ idx: 0, refreshToken: "from-kv" }),
+      await tokenCacheKey({ id: 0, refreshToken: "from-kv" }),
       JSON.stringify({ token: "shared", exp: Date.now() + 60_000 }),
     );
 
@@ -130,7 +130,7 @@ describe("getAccessToken", () => {
 
   it("asks Google when the drive's credentials changed since another isolate cached a token", async () => {
     await env.KV.put(
-      await tokenCacheKey({ idx: 0, refreshToken: "old-account" }),
+      await tokenCacheKey({ id: 0, refreshToken: "old-account" }),
       JSON.stringify({ token: "old", exp: Date.now() + 60_000 }),
     );
 
