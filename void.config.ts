@@ -31,6 +31,7 @@ export default defineConfig({
     workers_dev: true,
     preview_urls: true,
     routes: [],
+    observability: { enabled: true },
     // Password guesses per visitor, folder and minute. Each guess costs a PBKDF2 hash.
     ratelimits: [
       { name: "UNLOCK_LIMITER", namespace_id: "1001", simple: { limit: 10, period: 60 } },
