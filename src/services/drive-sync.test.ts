@@ -112,9 +112,15 @@ describe("runIncrementalSync", () => {
 
     vi.mocked(fetchChanges)
       .mockResolvedValueOnce(
-        page([change("a", "a.txt"), change("b", "b.txt"), { fileId: "gone", removed: true }], {
-          nextPageToken: "p2",
-        }),
+        page(
+          [
+            change("a", "a.txt"),
+            change("b", "b.txt"),
+            { fileId: "gone", removed: true },
+            { changeType: "drive", removed: true },
+          ],
+          { nextPageToken: "p2" },
+        ),
       )
       .mockResolvedValueOnce(page([change("c", "c.txt")], { newStartPageToken: "next" }));
 
