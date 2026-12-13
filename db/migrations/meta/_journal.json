@@ -71,6 +71,13 @@
       "when": 1797090827544,
       "tag": "20261212155347_drop_row_epoch",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797125650068,
+      "tag": "20261213013410_crawl_pending_without_rowid",
+      "breakpoints": true
     }
   ]
 }
