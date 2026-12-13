@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { Props } from "./index.server";
-import DirectoryView from "#src/components/DirectoryView.vue";
-import PasswordGate from "#src/components/PasswordGate.vue";
+import BrowsePage from "#src/components/BrowsePage.vue";
 
 defineProps<Props>();
 </script>
@@ -18,11 +17,5 @@ defineProps<Props>();
       JSON.
     </p>
   </div>
-  <PasswordGate
-    v-else-if="page.type === 'locked'"
-    :drive-idx="page.driveIdx"
-    :folder-id="page.folderId"
-    :return-path="page.path"
-  />
-  <DirectoryView v-else :page="page" />
+  <BrowsePage v-else :page="page" />
 </template>
