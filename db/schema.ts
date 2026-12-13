@@ -44,6 +44,8 @@ export const folderPasswords = sqliteTable(
 );
 
 // A folder the crawl has found and not yet listed. The crawl of a drive is complete when none is left.
+// Migration 20261213013410 makes the table WITHOUT ROWID, which drizzle cannot declare: a
+// migration that rebuilds it must keep that, or each insert costs D1 two billed writes.
 export const crawlPending = sqliteTable(
   "crawl_pending",
   {
