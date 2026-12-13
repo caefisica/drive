@@ -159,7 +159,7 @@ function expectOnlyPublicDrives(props: Record<string, unknown>) {
       Object.keys(entry)
         .sort()
         .filter((key) => key !== "kind"),
-    ).toEqual(["id", "name", "slug"]);
+    ).toEqual(["id", "name"]);
   }
 }
 
@@ -202,18 +202,18 @@ afterEach(async () => {
 
 describe("page loaders", () => {
   it.each([
-    { page: "a drive root", app: () => pathApp, path: "/mine/", type: "directory" },
-    { page: "a directory", app: () => pathApp, path: "/mine/docs/", type: "directory" },
-    { page: "a file", app: () => pathApp, path: "/mine/docs/readme.txt", type: "file" },
-    { page: "the password form", app: () => pathApp, path: "/mine/vault/", type: "locked" },
+    { page: "a drive root", app: () => pathApp, path: "/0/", type: "directory" },
+    { page: "a directory", app: () => pathApp, path: "/0/docs/", type: "directory" },
+    { page: "a file", app: () => pathApp, path: "/0/docs/readme.txt", type: "file" },
+    { page: "the password form", app: () => pathApp, path: "/0/vault/", type: "locked" },
     {
       page: "an unlocked folder",
       app: () => pathApp,
-      path: "/mine/vault/",
+      path: "/0/vault/",
       type: "directory",
       unlocked: "vault",
     },
-  ])("send only id, slug, name and kind of each drive for $page", async (c) => {
+  ])("send only id, name and kind of each drive for $page", async (c) => {
     const unlockCookie = c.unlocked
       ? await signUnlockCookie([{ d: 0, f: c.unlocked }], UNLOCK_SECRET)
       : undefined;
@@ -225,36 +225,33 @@ describe("page loaders", () => {
     expectNoSecrets(props);
   });
 
-  it("redirect the home page to the first drive", async () => {
+  it("list the first drive's root on the home page", async () => {
     const response = await render(indexApp, "/");
 
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/mine/");
+    expect(response.status).toBe(200);
+    const props = await pageOf(response);
+    expect(props).toMatchObject({ type: "directory", drive: { id: 0 }, segments: [] });
+    expectOnlyPublicDrives(props);
+    expectNoSecrets(props);
   });
 
-  it("answer the home page with no props when no drive is configured", async () => {
+  it("answer the home page with no page when no drive is configured", async () => {
     const env = { DRIVES: "[]", KV: kv, UNLOCK_SECRET };
     const response = await indexApp.request("/", {}, env);
 
-    expect(await response.json()).toEqual({});
+    expect(await response.json()).toEqual({ page: null });
   });
 
-  it.each([
-    { path: "/0/", location: "/mine/" },
-    { path: "/0/docs/", location: "/mine/docs/" },
-    { path: "/0/docs/readme.txt", location: "/mine/docs/readme.txt" },
-    { path: "/1/", location: "/shared/" },
-  ])("redirect the old drive index URL $path to $location", async (c) => {
-    const response = await render(pathApp, c.path);
+  it.each(["/mine/", "/7/", "/0x0/"])("answer 404 to %s, which names no drive id", async (path) => {
+    const response = await render(pathApp, path);
 
-    expect(response.status).toBe(301);
-    expect(response.headers.get("location")).toBe(c.location);
+    expect(response.status).toBe(404);
   });
 
   it("show the password form on a drive root that is locked", async () => {
     await lock("root");
 
-    const props = await pageOf(await render(pathApp, "/mine/"));
+    const props = await pageOf(await render(pathApp, "/0/"));
 
     expect(props).toMatchObject({ type: "locked", driveIdx: 0, folderId: "root" });
     expect(props).not.toHaveProperty("items");
@@ -266,7 +263,7 @@ describe("page loaders", () => {
     await lock("root");
     const cookie = await signUnlockCookie([{ d: 0, f: "root" }], UNLOCK_SECRET);
 
-    const response = await render(pathApp, "/mine/", `drive_unlock=${encodeURIComponent(cookie)}`);
+    const response = await render(pathApp, "/0/", `drive_unlock=${encodeURIComponent(cookie)}`);
 
     expect(await pageOf(response)).toMatchObject({ type: "directory", driveIdx: 0 });
   });
@@ -274,7 +271,7 @@ describe("page loaders", () => {
   it("lock a folder page under a locked drive root", async () => {
     await lock("root");
 
-    const props = await pageOf(await render(pathApp, "/mine/docs/"));
+    const props = await pageOf(await render(pathApp, "/0/docs/"));
 
     expect(props).toMatchObject({ type: "locked", folderId: "root" });
   });
@@ -292,7 +289,7 @@ describe("page loaders", () => {
     expect((await render(pathApp, "/2/")).status).toBe(404);
   });
 
-  it.each(["/mine/docs/.password", "/mine/docs/.password%20(dupID:%20secret)"])(
+  it.each(["/0/docs/.password", "/0/docs/.password%20(dupID:%20secret)"])(
     "answer 404 for %s, the file listings hide",
     async (path) => {
       const response = await render(pathApp, path);
@@ -302,11 +299,11 @@ describe("page loaders", () => {
   );
 
   it.each([
-    { page: "a drive root", app: () => pathApp, path: "/mine/", names: ["code", "docs", "vault"] },
+    { page: "a drive root", app: () => pathApp, path: "/0/", names: ["code", "docs", "vault"] },
     {
       page: "a folder page",
       app: () => pathApp,
-      path: "/mine/docs/",
+      path: "/0/docs/",
       names: ["notes", "readme.txt", "survey"],
     },
   ])("list $page from the index, without a KV put or a Google request", async (c) => {
@@ -321,8 +318,8 @@ describe("page loaders", () => {
   });
 
   it.each([
-    { page: "a drive root", app: () => pathApp, path: "/mine/" },
-    { page: "a folder page", app: () => pathApp, path: "/mine/docs/" },
+    { page: "a drive root", app: () => pathApp, path: "/0/" },
+    { page: "a folder page", app: () => pathApp, path: "/0/docs/" },
   ])("answer 503 on $page while the drive has no finished crawl", async (c) => {
     await clearTables(d1, "syncState");
 
@@ -335,8 +332,8 @@ describe("page loaders", () => {
   });
 
   it("offer an export for a Docs file and none for a Form", async () => {
-    const doc = await pageOf(await render(pathApp, "/mine/docs/notes"));
-    const form = await pageOf(await render(pathApp, "/mine/docs/survey"));
+    const doc = await pageOf(await render(pathApp, "/0/docs/notes"));
+    const form = await pageOf(await render(pathApp, "/0/docs/survey"));
 
     expect(doc).toMatchObject({ type: "file", exportExt: ".docx" });
     expect(doc.exportUrl).toMatch(/^\/api\/export\/notes\?d=0&t=/);
@@ -344,10 +341,8 @@ describe("page loaders", () => {
   });
 
   it("highlight a code file and render a Markdown file", async () => {
-    const code = await pageOf<Record<string, string>>(await render(pathApp, "/mine/code/main.py"));
-    const guide = await pageOf<Record<string, string>>(
-      await render(pathApp, "/mine/code/guide.md"),
-    );
+    const code = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
+    const guide = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/guide.md"));
 
     expect(code.renderedHtml).toContain('class="shiki github-dark"');
     expect(code.renderedHtml).toContain("# hello");
@@ -365,20 +360,20 @@ describe("page loaders", () => {
       all(d1, db.updateTable("driveItems").set({ modifiedTime: time }).where("id", "=", "script"));
 
     await setModified(1);
-    const first = await pageOf<Record<string, string>>(await render(pathApp, "/mine/code/main.py"));
-    const again = await pageOf<Record<string, string>>(await render(pathApp, "/mine/code/main.py"));
+    const first = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
+    const again = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
 
     expect(again.renderedHtml).toBe(first.renderedHtml);
     expect(mediaRequests()).toBe(1);
 
     await setModified(2);
-    await render(pathApp, "/mine/code/main.py");
+    await render(pathApp, "/0/code/main.py");
 
     expect(mediaRequests()).toBe(2);
   });
 
   it("skip the preview of a file over the size cap, without fetching it", async () => {
-    const dump = await pageOf(await render(pathApp, "/mine/code/dump.sql"));
+    const dump = await pageOf(await render(pathApp, "/0/code/dump.sql"));
 
     expect(dump).toMatchObject({ type: "file", renderedHtml: null });
     expect(fetch).not.toHaveBeenCalled();

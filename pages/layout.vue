@@ -13,7 +13,7 @@ const router = useRouter();
 
 const onSearch = computed(() => router.path === "/search");
 
-// A search starts in the drive on screen: a browse path begins with the drive's slug, and the
+// A search starts in the drive on screen: a browse path begins with the drive's id, and the
 // results page keeps the scope it was given. The results page offers to drop it.
 const scope = computed(() => {
   if (onSearch.value) return router.query.get("d") ?? "";
@@ -72,7 +72,6 @@ onUnmounted(() => {
     <header class="sticky top-0 z-50 border-b border-border">
       <div class="absolute inset-0 bg-bg/80 backdrop-blur-md" />
       <div class="relative container min-h-14 flex items-center gap-3">
-        <!-- A full load, because `/` answers with a redirect to the first drive. -->
         <a
           href="/"
           class="font-mono font-bold text-fg hover:text-accent transition-colors mr-2 shrink-0"

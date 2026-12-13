@@ -57,8 +57,7 @@ UNLOCK_SECRET=<openssl rand -base64 32>
 | Field          | Meaning                                                    |
 | -------------- | ---------------------------------------------------------- |
 | `name`         | Label on the drive tab and in search results.              |
-| `id`           | Optional. See [drive id and slug](#drive-id-and-slug).     |
-| `slug`         | Optional. See [drive id and slug](#drive-id-and-slug).     |
+| `id`           | Optional. See [drive id](#drive-id).                       |
 | `kind`         | `my_drive` (default), `shared_drive` or `folder`.          |
 | `rootId`       | The folder the drive starts at. Depends on `kind`.         |
 | `clientId`     | OAuth client ID from Google Cloud.                         |
@@ -80,28 +79,22 @@ ID, so Google scopes them to that drive
 The app only reads from Drive. Authorize the refresh token with a read-only
 scope such as `https://www.googleapis.com/auth/drive.readonly`.
 
-### Drive id and slug
+### Drive id
 
-`id` is a non-negative integer that keys the drive's rows in D1 and KV, its
-folder passwords, the webhook path and the `d` parameter of `/api/stream`,
-`/api/export` and `/api/unlock`. Without an `id`, a drive takes its position in
-the array. Changing a drive's id detaches it from its stored rows, so the next
-crawl rebuilds them. Give a new drive an explicit id when you reorder the list.
+`id` is a non-negative integer that names the drive in page URLs
+(`/<id>/<folder>/…`) and keys its rows in D1 and KV, its folder passwords, the
+webhook path and the `d` parameter of the API routes. Without an `id`, a drive
+takes its position in the array. Changing a drive's id breaks its old links and
+detaches it from its stored rows, so the next crawl rebuilds them. Give a new
+drive an explicit id when you reorder the list.
 
-`slug` names the drive in page URLs: `/<slug>/<folder>/…`. Without a `slug`, it
-is the name in lower case, with accents, dots and apostrophes removed and every
-other run of characters turned into `-`, so `E.P. de Física` becomes
-`ep-de-fisica`. A slug can change freely: links in old pages break, and nothing
-stored changes.
+[src/config.ts](../src/config.ts) rejects the list when an id is not a whole
+number or two drives share one. Every request that reads `DRIVES` then answers
+500, and the log names the reason.
 
-[src/config.ts](../src/config.ts) rejects the list when two drives share an id
-or a slug, when a slug holds anything but `a-z`, `0-9` and `-`, when it is all
-digits, or when it is `api`, `assets` or `search`. Every request that reads
-`DRIVES` then answers 500, and the log names the reason.
-
-The API routes accept only a plain non-negative integer id, with no sign,
-leading zero or fraction, and answer 400 to another form. `/api/search` also
-accepts a slug.
+Page URLs and the API routes accept only a plain non-negative integer id, with
+no sign, leading zero or fraction. A page answers 404 to another form, and an
+API route answers 400.
 
 If `DRIVES` is not valid JSON the app behaves as if no drive is configured and
 the home page says so.

@@ -22,7 +22,7 @@ queue ── queues/crawl.ts ─────────────────
 | Path                                  | Responsibility                                                                                                                                              |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                             |
-| `src/config.ts`                       | Parses and checks `DRIVES` into `DriveConfig`: each drive's stored id and its URL slug.                                                                     |
+| `src/config.ts`                       | Parses and checks `DRIVES` into `DriveConfig`: each drive's id, which keys its rows and URLs.                                                               |
 | `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the My Drive root ID, changes, file bytes and Workspace exports. The token's [KV key](#kv-keys). |
 | `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                          |
 | `src/kind-display.ts`                 | The one table of each kind's icon and label, used by listings, file pages and search.                                                                       |
@@ -43,7 +43,7 @@ queue ── queues/crawl.ts ─────────────────
 | `src/services/sync-crawl.ts`          | The crawl's start and steps, and its end, which deletes unreachable rows and replays the feed.                                                              |
 | `src/services/sync-rows.ts`           | The statements both writers share: the guarded upsert and delete of `drive_items` rows.                                                                     |
 | `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
-| `pages/index.*`, `pages/[...path].*`  | `/` redirects to the first drive. Every `/<slug>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.              |
+| `pages/index.*`, `pages/[...path].*`  | `/` loads the first drive's root. Every `/<id>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.                |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
 | `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
 | `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
@@ -58,8 +58,7 @@ queue ── queues/crawl.ts ─────────────────
 ## Viewing a path
 
 `pages/[...path].server.ts` hands the URL to `routePage` in
-`src/services/page.ts`, which splits it into a drive slug and folder names. A
-numeric first segment that is a drive's id answers a 301 to the slug URL. Then
+`src/services/page.ts`, which splits it into a drive id and folder names. Then
 `loadPage` calls `readPath` with the drive's id. One D1 batch reads the drive's
 crawl state, walks the names to Drive IDs with a recursive query, finds which
 folders on the walk hold a row in `folder_passwords`, and, for a URL that ends
@@ -135,7 +134,7 @@ that fails during the probe leaves the file served as stored.
 
 ## URL names
 
-A URL is a drive slug and one URL name per folder on the way down.
+A URL is a drive id and one URL name per folder on the way down.
 [Browsing](browsing.md#duplicate-names) states the rule. The code applies it in
 one place, `src/url-names.ts`, and every listing and lookup goes through it:
 

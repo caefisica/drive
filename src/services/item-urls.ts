@@ -94,7 +94,7 @@ export function rootsQuery() {
 
 // What a link into one drive starts from. `root` is the ID Drive reports as the parent of the
 // drive's top-level files.
-export type DriveBase = { slug: string; root: string | null };
+export type DriveBase = { id: number; root: string | null };
 
 // The base of every configured drive, keyed by drive id. Links never ask Google: without a stored
 // root ID the links of that drive point at the drive.
@@ -106,7 +106,7 @@ export function driveBases(
   return new Map(
     getDrives(env).map((drive) => [
       drive.id,
-      { slug: drive.slug, root: realRootId(drive, stored.get(drive.id)) },
+      { id: drive.id, root: realRootId(drive, stored.get(drive.id)) },
     ]),
   );
 }
@@ -123,12 +123,12 @@ export function chainKey(driveIdx: number, id: string): string {
 
 // A file whose chain does not reach the root, or whose root ID is unknown, links to the drive
 // itself. Each segment is the URL name the folder's listing gives the same file.
-export function chainUrl({ slug, root }: DriveBase, chain: ChainRow[] | undefined) {
+export function chainUrl({ id, root }: DriveBase, chain: ChainRow[] | undefined) {
   if (!chain || !root || chain.at(-1)?.parentId !== root) {
-    return urlPath(slug, [], true);
+    return urlPath(id, [], true);
   }
 
   const names = chain.map((row) => urlName(row.name, row.id, row.shared === 1)).reverse();
 
-  return urlPath(slug, names, chain[0].mimeType === FOLDER_MIME);
+  return urlPath(id, names, chain[0].mimeType === FOLDER_MIME);
 }
