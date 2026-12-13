@@ -11,13 +11,6 @@ defineProps<{ page: ShownPage }>();
 <template>
   <div class="flex flex-col gap-6">
     <DriveTabs :drives="page.drives" :drive-idx="page.driveIdx" />
-    <p
-      v-if="page.type === 'directory' && page.segments.length === 0"
-      class="-mt-2 text-sm text-fg-muted"
-    >
-      Material de @caefisica para estudiantes de Física: cursos, libros, exámenes y grabaciones.
-      Puedes verlo y descargarlo sin una cuenta.
-    </p>
     <PasswordGate
       v-if="page.type === 'locked'"
       :drive-idx="page.driveIdx"
