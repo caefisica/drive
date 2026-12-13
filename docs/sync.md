@@ -1,10 +1,12 @@
 # Sync
 
 Folder pages and search read the `drive_items` table in D1
-([db/schema.ts](../db/schema.ts)). Two paths write to it. Both use
-[src/services/drive-sync.ts](../src/services/drive-sync.ts). The `sync_state`
-table holds one row per drive; [Architecture](architecture.md#sync_state)
-describes its columns and statuses.
+([db/schema.ts](../db/schema.ts)). Two paths write to it:
+[src/services/sync-crawl.ts](../src/services/sync-crawl.ts) and
+[src/services/sync-feed.ts](../src/services/sync-feed.ts). Both write rows
+through [src/services/sync-rows.ts](../src/services/sync-rows.ts). The
+`sync_state` table holds one row per drive;
+[Architecture](architecture.md#sync_state) describes its columns and statuses.
 
 | Path        | Trigger                        | Writes                                  |
 | ----------- | ------------------------------ | --------------------------------------- |

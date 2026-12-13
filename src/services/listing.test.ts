@@ -5,7 +5,8 @@ import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { FakeDrive, file, folder, type FakeFile } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows } from "#src/test-support/tables";
-import { crawlStep, startCrawl, syncDrive } from "./drive-sync";
+import { syncDrive } from "./drive-sync";
+import { crawlStep, startCrawl } from "./sync-crawl";
 import { readPath } from "./listing";
 
 vi.mock("void/queues", () => ({ queues: { crawl: { send: vi.fn() } } }));

@@ -7,7 +7,8 @@ import crawl from "../queues/crawl";
 import { all, db } from "#src/db";
 import { readPath } from "#src/services/listing";
 import { itemUrls } from "#src/test-support/item-urls";
-import { runIncrementalSync, syncDrive } from "#src/services/drive-sync";
+import { syncDrive } from "#src/services/drive-sync";
+import { runIncrementalSync } from "#src/services/sync-feed";
 import { FakeDrive, file, folder } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 
