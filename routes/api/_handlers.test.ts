@@ -353,11 +353,13 @@ describe("POST /api/unlock", () => {
   });
 
   it("answers 429 after ten attempts on one folder from one visitor, and only to that visitor", async () => {
+    // The limiter counts in fixed minute windows, so a run can straddle a boundary. Of 21 attempts,
+    // which take far less than a minute, one window always holds at least 11.
     const statuses = [];
-    for (let i = 0; i < 11; i++) statuses.push((await attempt("198.51.100.2", "f", "p")).status);
+    for (let i = 0; i < 21; i++) statuses.push((await attempt("198.51.100.2", "f", "p")).status);
 
     expect(statuses.slice(0, 10)).toEqual(Array(10).fill(404));
-    expect(statuses[10]).toBe(429);
+    expect(statuses).toContain(429);
     expect((await attempt("198.51.100.3", "f", "p")).status).toBe(404);
   });
 });
