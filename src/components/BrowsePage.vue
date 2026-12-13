@@ -1,0 +1,23 @@
+<script setup lang="ts">
+import type { ShownPage } from "#src/services/page";
+import DirectoryView from "#src/components/DirectoryView.vue";
+import DriveTabs from "#src/components/DriveTabs.vue";
+import FileView from "#src/components/FileView.vue";
+import PasswordGate from "#src/components/PasswordGate.vue";
+
+defineProps<{ page: ShownPage }>();
+</script>
+
+<template>
+  <div class="flex flex-col gap-6">
+    <DriveTabs :drives="page.drives" :drive-idx="page.driveIdx" />
+    <PasswordGate
+      v-if="page.type === 'locked'"
+      :drive-idx="page.driveIdx"
+      :folder-id="page.folderId"
+      :return-path="page.path"
+    />
+    <DirectoryView v-else-if="page.type === 'directory'" :page="page" />
+    <FileView v-else :page="page" />
+  </div>
+</template>
