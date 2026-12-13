@@ -1,15 +1,28 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import "virtual:uno.css";
 import "../src/styles/app.css";
-import { useNavigation } from "@void/vue";
+import { useNavigation, useRouter } from "@void/vue";
 import { reloadOnStaleChunk } from "../src/stale-chunks";
 
 // The server cannot know the theme; the head script in void.config.ts sets it before paint.
 const theme = ref<"dark" | "light">("dark");
-const query = ref("");
 
 const navigation = useNavigation();
+const router = useRouter();
+
+const onSearch = computed(() => router.path === "/search");
+
+// A search starts in the drive on screen: a browse path begins with the drive's slug, and the
+// results page keeps the scope it was given. The results page offers to drop it.
+const scope = computed(() => {
+  if (onSearch.value) return router.query.get("d") ?? "";
+  return router.path.split("/")[1] ?? "";
+});
+
+const searchedFor = () => (onSearch.value ? (router.query.get("q") ?? "") : "");
+const query = ref(searchedFor());
+watch(onSearch, () => (query.value = searchedFor()));
 
 let prefersLight: MediaQueryList | undefined;
 let stopStaleChunks: (() => void) | undefined;
@@ -41,8 +54,6 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   theme.value = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  if (location.pathname === "/search")
-    query.value = new URLSearchParams(location.search).get("q") ?? "";
   document.addEventListener("keydown", onKeydown);
   prefersLight = matchMedia("(prefers-color-scheme: light)");
   prefersLight.addEventListener("change", onSystemTheme);
@@ -86,6 +97,7 @@ onUnmounted(() => {
               placeholder="Buscar archivos..."
               class="field pl-8 pr-3 py-1.5"
             />
+            <input v-if="scope" type="hidden" name="d" :value="scope" />
           </div>
         </form>
 
@@ -108,9 +120,10 @@ onUnmounted(() => {
       <slot />
     </main>
 
-    <footer class="border-t border-border mt-8">
+    <!-- Its one hint is a keyboard shortcut, so a phone gets no footer. -->
+    <footer class="hidden sm:block border-t border-border mt-8">
       <div class="container min-h-12 flex items-center text-fg-subtle text-xs font-mono">
-        <span class="hidden sm:inline"><kbd>/</kbd> para buscar</span>
+        <span><kbd>/</kbd> para buscar</span>
       </div>
     </footer>
   </div>

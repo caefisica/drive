@@ -10,7 +10,11 @@ export type Props = InferProps<typeof loader>;
 // Every return carries the same keys: Void fixes a page's props from the first render.
 export const loader = defineHandler(async (c) => {
   const q = c.req.query("q")?.trim() ?? "";
-  const request = parseSearchRequest(q, c.req.query("d"), c.env);
+  // The header form scopes a search by the first segment of the path on screen, which on a
+  // not-found page names no drive. That search runs across every drive instead of failing.
+  const d = c.req.query("d");
+  const scoped = parseSearchRequest(q, d, c.env);
+  const request = "error" in scoped && d ? parseSearchRequest(q, undefined, c.env) : scoped;
   if ("error" in request) {
     const error =
       q.length < MIN_QUERY_LENGTH
@@ -21,12 +25,12 @@ export const loader = defineHandler(async (c) => {
 
   const unlocked = await getUnlockedFolders(c.req.header("cookie"), c.env.UNLOCK_SECRET);
   const { hits, more } = await searchIndex(request, unlocked, c.env);
-  const scoped = request.driveIdx === undefined ? null : getDrive(request.driveIdx, c.env);
+  const scope = request.driveIdx === undefined ? null : getDrive(request.driveIdx, c.env);
 
   return {
     q,
     error: null,
-    scope: scoped ? { slug: scoped.slug, name: scoped.name } : null,
+    scope: scope ? { slug: scope.slug, name: scope.name } : null,
     hits: hits.map((hit) => ({
       ...hit,
       driveName: getDrive(hit.driveIdx, c.env)?.name ?? "",

@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
 
-const props = defineProps<{ kind: "video" | "audio"; src: string; name: string }>();
+const props = defineProps<{
+  kind: "video" | "audio";
+  src: string;
+  name: string;
+  resumeKey: string;
+}>();
 
 // A file whose index sits at its end, or one cut into many fragments, makes the browser read far
 // into it through the stream route before the first frame. Past this wait the note offers the
@@ -25,6 +30,30 @@ function ready() {
 onMounted(wait);
 onBeforeUnmount(() => clearTimeout(timer));
 
+// A class recording runs one or two hours, so the player keeps each file's position in this
+// browser and starts there next time. A position near either end is not worth keeping.
+const storageKey = `drive:position:${props.resumeKey}`;
+const EDGE_S = 10;
+let savedAt = 0;
+
+function restore(event: Event) {
+  const media = event.target as HTMLMediaElement;
+  const saved = Number(localStorage.getItem(storageKey));
+  if (saved > EDGE_S && saved < media.duration - EDGE_S) media.currentTime = saved;
+}
+
+function save(event: Event) {
+  const media = event.target as HTMLMediaElement;
+  const now = Date.now();
+  if (event.type === "timeupdate" && now - savedAt < 5000) return;
+  savedAt = now;
+  if (media.currentTime > EDGE_S && media.currentTime < media.duration - EDGE_S) {
+    localStorage.setItem(storageKey, String(Math.floor(media.currentTime)));
+  } else {
+    localStorage.removeItem(storageKey);
+  }
+}
+
 const noun = props.kind === "video" ? "El video" : "El audio";
 </script>
 
@@ -38,6 +67,10 @@ const noun = props.kind === "video" ? "El video" : "El audio";
       playsinline
       :aria-label="name"
       :class="kind === 'video' ? 'w-full aspect-video bg-black rounded-xl' : 'w-full'"
+      @loadedmetadata="restore"
+      @timeupdate="save"
+      @pause="save"
+      @ended="save"
       @loadeddata="ready"
       @playing="ready"
       @waiting="wait"

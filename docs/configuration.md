@@ -9,7 +9,7 @@ see [Deploying](deploying.md).
 | `DRIVES`         | yes      | JSON array of drives to serve.                                                              |
 | `STREAM_SECRET`  | yes      | HMAC key for stream and export links. See [signed links](folder-passwords.md#signed-links). |
 | `UNLOCK_SECRET`  | yes      | HMAC key for the folder-unlock cookie. See [unlock](folder-passwords.md#unlock).            |
-| `WEBHOOK_SECRET` | no       | Token Google sends to `/api/webhook/<index>`. See [webhook](sync.md#webhook).               |
+| `WEBHOOK_SECRET` | no       | Token Google sends to `/api/webhook/<id>`. See [webhook](sync.md#webhook).                  |
 
 Generate each secret with `openssl rand -base64 32`. A `.env` looks like this:
 
