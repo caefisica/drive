@@ -19,8 +19,10 @@ export const FOLDER_MIME = "application/vnd.google-apps.folder";
 // The file that holds a folder's password. Listings, lookups, the index and search all skip it.
 export const PASSWORD_FILE = ".password";
 
+// A `drive` change is about a shared drive the account can see, and carries no `fileId`.
 export type DriveChange = {
-  fileId: string;
+  changeType?: "file" | "drive";
+  fileId?: string;
   removed: boolean;
   file?: DriveFile & { parents?: string[]; trashed?: boolean };
 };
@@ -195,7 +197,7 @@ export async function fetchChanges(
   url.searchParams.set("pageToken", pageToken);
   url.searchParams.set(
     "fields",
-    "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,mimeType,size,modifiedTime,shortcutDetails,parents,trashed))",
+    "nextPageToken,newStartPageToken,changes(changeType,fileId,removed,file(id,name,mimeType,size,modifiedTime,shortcutDetails,parents,trashed))",
   );
   url.searchParams.set("pageSize", "1000");
   url.searchParams.set("supportsAllDrives", "true");

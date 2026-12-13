@@ -321,6 +321,10 @@ function changeStatements(
   const statements: Compilable[] = [];
 
   for (const change of changes) {
+    if (!change.fileId) {
+      continue;
+    }
+
     if (change.removed || change.file?.trashed) {
       statements.push(deleteItem(driveIdx, change.fileId, guard));
     } else if (change.file?.name === PASSWORD_FILE) {
