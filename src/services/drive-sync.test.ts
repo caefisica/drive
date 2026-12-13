@@ -409,7 +409,7 @@ describe("crawl", () => {
     expect(listChildren).toHaveBeenCalledOnce();
   });
 
-  it("serves the last crawl's rows until a new crawl ends, then drops what it did not list", async () => {
+  it("keeps the drive listed while a new crawl runs, updating changed rows and dropping unlisted ones", async () => {
     tree.root = [listed("kept", "kept.txt"), listed("gone", "gone.txt")];
     await crawl();
     const crawledAt = (await stateOf()).crawledAt;
@@ -419,15 +419,34 @@ describe("crawl", () => {
     await syncDrive(0, env);
     let step = await startCrawl(0, env);
     while (step) {
-      expect(await idsOf()).toEqual(["gone", "kept"]);
       expect((await stateOf()).crawledAt).toBe(crawledAt);
       step = await crawlStep(step, env);
     }
 
+    expect(await idsOf()).toEqual(["kept"]);
+
     // The update keeps the row's seq, which is its search index rowid.
     expect(await rowsOf(env.DB, "driveItems")).toMatchObject([
-      { seq: 1, id: "kept", name: "renamed.txt", size: 2, epoch: 2 },
+      { seq: 1, id: "kept", name: "renamed.txt", size: 2 },
     ]);
+  });
+
+  it("drops the subtree of a deleted folder and keeps a file moved to another folder", async () => {
+    tree.root = [listed("a", "a", FOLDER), listed("b", "b", FOLDER)];
+    tree.a = [listed("sub", "sub", FOLDER), listed("moved", "moved.txt")];
+    tree.sub = [listed("deep", "deep.txt")];
+    tree.b = [];
+    await crawl();
+
+    delete tree.sub;
+    tree.a = [];
+    tree.b = [listed("moved", "moved.txt")];
+    await crawl();
+
+    expect(await idsOf()).toEqual(["a", "b", "moved"]);
+    expect(await rowsOf(env.DB, "driveItems")).toContainEqual(
+      expect.objectContaining({ id: "moved", parentId: "b" }),
+    );
   });
 
   it("replays the changes made while it ran from the token it took at the start", async () => {
@@ -442,7 +461,6 @@ describe("crawl", () => {
 
     expect(fetchChanges).toHaveBeenCalledExactlyOnceWith(0, "t0", env);
     expect(await idsOf()).toEqual(["new"]);
-    expect(await rowsOf(env.DB, "driveItems")).toMatchObject([{ epoch: 1 }]);
   });
 
   it("drops a step of an older crawl without listing anything", async () => {

@@ -184,10 +184,12 @@ matched no row, so a check in one statement would not stop the rest. A feed page
 that a new crawl overtook, or a step of a crawl that a new one replaced, writes
 nothing.
 
-Each crawl raises `sync_state.epoch`, and every row it or the feed writes during
-it carries that number in `drive_items.epoch`. When the crawl ends it deletes
-the drive's rows with a lower number: files that no folder listing returned
-because they were deleted, trashed or moved out of the tree.
+Each crawl raises `sync_state.epoch`, and its messages carry that number. A step
+deletes the children of the folders it listed that the listing lacks: files
+deleted, trashed or moved out of the tree. When the crawl ends it deletes the
+rows the root no longer reaches, which are the contents of deleted folders and
+files the feed wrote outside the root. Both the crawl and the feed update a row
+only when a field differs, because D1 bills every row written.
 
 The feed deletes the row of a removed or trashed file. It also deletes a row
 whose file is now named `.password`, and writes no row for such a file, because

@@ -21,9 +21,6 @@ export const driveItems = sqliteTable(
     mimeType: text("mime_type").notNull(),
     size: integer("size"),
     modifiedTime: integer("modified_time"),
-    // The crawl that last listed the file, or that was current when the feed last wrote it. The end
-    // of a crawl deletes the drive's rows with an older number.
-    epoch: integer("epoch").notNull().default(0),
     // The file a shortcut points at. `mimeType` holds the mime type of that target, so a shortcut to
     // a folder is listed and opened as a folder.
     shortcutTargetId: text("shortcut_target_id"),
@@ -65,7 +62,8 @@ export const syncState = sqliteTable("sync_state", {
   lastSyncedAt: integer("last_synced_at"),
   // Set when a crawl has listed every folder. Pages list a drive only after it is set.
   crawledAt: integer("crawled_at"),
-  // The number of the drive's latest crawl, which stamps the rows it lists.
+  // The number of the drive's latest crawl. A crawl's messages and writes carry it, so a step of
+  // an older crawl writes nothing.
   epoch: integer("epoch").notNull().default(0),
   // When a crawl was last claimed, started or advanced. A crawl silent for long has lost its message.
   crawlTouchedAt: integer("crawl_touched_at"),
