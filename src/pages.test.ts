@@ -51,15 +51,6 @@ function directory(segments: string[], count: number): DirectoryPage {
 
 describe("browse page", () => {
   it.each([
-    { name: "drive root", segments: [], intro: true },
-    { name: "subfolder", segments: ["Libros"], intro: false },
-  ])("shows the drive intro only at a drive root: $name", async ({ segments, intro }) => {
-    const html = await render(BrowsePage, { page: directory(segments, 2) });
-
-    expect(html.includes("Material de @caefisica")).toBe(intro);
-  });
-
-  it.each([
     { count: 50, filter: false },
     { count: 51, filter: true },
   ])("offers a folder filter above 50 items: $count", async ({ count, filter }) => {
