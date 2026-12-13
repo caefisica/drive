@@ -116,8 +116,15 @@ function recordPuts() {
   return { kv: recording, puts };
 }
 
-async function render(app: Hono<CloudEnv>, path: string, cookie?: string, bindings = kv) {
+async function render(
+  app: Hono<CloudEnv>,
+  path: string,
+  cookie?: string,
+  bindings = kv,
+  vars: Record<string, string> = {},
+) {
   const env = {
+    ...vars,
     DRIVES: JSON.stringify(drives),
     DB: d1,
     KV: bindings,
@@ -233,6 +240,22 @@ describe("page loaders", () => {
     expect(props).toMatchObject({ type: "directory", drive: { id: 0 }, segments: [] });
     expectOnlyPublicDrives(props);
     expectNoSecrets(props);
+  });
+
+  it("offer the contribute link only for an https CONTRIBUTE_URL", async () => {
+    const cases = [
+      { name: "unset", url: undefined, shown: null },
+      { name: "https", url: "https://forms.gle/x", shown: "https://forms.gle/x" },
+      { name: "javascript", url: "javascript:alert(1)", shown: null },
+      { name: "http", url: "http://forms.gle/x", shown: null },
+      { name: "not a URL", url: "forms.gle/x", shown: null },
+    ];
+
+    for (const { name, url, shown } of cases) {
+      const vars: Record<string, string> = url === undefined ? {} : { CONTRIBUTE_URL: url };
+      const props = await pageOf(await render(indexApp, "/", undefined, kv, vars));
+      expect(props.contributeUrl, name).toBe(shown);
+    }
   });
 
   it("answer the home page with no page when no drive is configured", async () => {
