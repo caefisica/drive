@@ -1,15 +1,16 @@
 # Configuration
 
-The app reads four variables, declared in [env.ts](../env.ts). For local
+The app reads five variables, declared in [env.ts](../env.ts). For local
 development put them in `.env`, the only dotenv file Void reads. For production
 see [Deploying](deploying.md).
 
-| Variable         | Required | Purpose                                                                                     |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `DRIVES`         | yes      | JSON array of drives to serve.                                                              |
-| `STREAM_SECRET`  | yes      | HMAC key for stream and export links. See [signed links](folder-passwords.md#signed-links). |
-| `UNLOCK_SECRET`  | yes      | HMAC key for the folder-unlock cookie. See [unlock](folder-passwords.md#unlock).            |
-| `WEBHOOK_SECRET` | no       | Token Google sends to `/api/webhook/<id>`. See [webhook](sync.md#webhook).                  |
+| Variable         | Required | Purpose                                                                                           |
+| ---------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `DRIVES`         | yes      | JSON array of drives to serve.                                                                    |
+| `STREAM_SECRET`  | yes      | HMAC key for stream and export links. See [signed links](folder-passwords.md#signed-links).       |
+| `UNLOCK_SECRET`  | yes      | HMAC key for the folder-unlock cookie. See [unlock](folder-passwords.md#unlock).                  |
+| `WEBHOOK_SECRET` | no       | Token Google sends to `/api/webhook/<id>`. See [webhook](sync.md#webhook).                        |
+| `CONTRIBUTE_URL` | no       | An https link shown as "Aportar material" above each folder. See [contributions](#contributions). |
 
 Generate each secret with `openssl rand -base64 32`. A `.env` looks like this:
 
@@ -18,7 +19,16 @@ DRIVES='[{"name":"My Drive","kind":"my_drive","rootId":"root","clientId":"…","
 STREAM_SECRET=<openssl rand -base64 32>
 UNLOCK_SECRET=<openssl rand -base64 32>
 # WEBHOOK_SECRET=<openssl rand -base64 32>
+# CONTRIBUTE_URL=https://forms.gle/…
 ```
+
+## Contributions
+
+Set `CONTRIBUTE_URL` to collect material from visitors. Point it at a Google
+Form with a file-upload question, or at a Drive folder visitors can upload to
+that is not one of the served drives. To publish a file, move it into a served
+folder. The next sync lists it. Any value other than an `https://` URL shows no
+link.
 
 ## DRIVES
 

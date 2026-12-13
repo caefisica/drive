@@ -26,6 +26,7 @@ function directory(segments: string[], count: number): DirectoryPage {
     drive,
     driveIdx: 1,
     path: "/1/",
+    contributeUrl: null,
     segments,
     items: [
       {
@@ -57,6 +58,16 @@ describe("browse page", () => {
     const html = await render(BrowsePage, { page: directory(["Libros"], count) });
 
     expect(html.includes('placeholder="Filtrar esta carpeta"')).toBe(filter);
+  });
+
+  it("shows the contribute link only when a URL is configured", async () => {
+    const url = "https://forms.gle/x";
+    const without = await render(BrowsePage, { page: directory([], 2) });
+    const withUrl = await render(BrowsePage, { page: { ...directory([], 2), contributeUrl: url } });
+
+    expect(without).not.toContain("Aportar material");
+    expect(withUrl).toContain(`href="${url}"`);
+    expect(withUrl).toContain("Aportar material");
   });
 
   it("shows size and date on a file row and neither on a folder row", async () => {

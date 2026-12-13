@@ -5,4 +5,5 @@ export default defineEnv({
   STREAM_SECRET: string(),
   UNLOCK_SECRET: string(),
   WEBHOOK_SECRET: string().optional(),
+  CONTRIBUTE_URL: string().optional(),
 });

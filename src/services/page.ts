@@ -36,6 +36,12 @@ export function routePage(raw: string, env: CloudEnv["Bindings"]): PageRequest |
   return { driveIdx: id, segments, isDirectory: raw.endsWith("/") || segments.length === 0 };
 }
 
+// The value lands in an href, so anything but an https URL (a `javascript:` URL, a typo) shows no
+// link.
+function contributeUrl(raw: string | undefined): string | null {
+  return raw && URL.canParse(raw) && new URL(raw).protocol === "https:" ? raw : null;
+}
+
 // The view model of one browse page: a password gate, a folder or a file. `path` is the URL the
 // page answers, so the gate can send the visitor back to it.
 export async function loadPage(
@@ -59,6 +65,7 @@ export async function loadPage(
     drive: summarizeDrive(drive),
     driveIdx,
     path,
+    contributeUrl: contributeUrl(env.CONTRIBUTE_URL),
   };
 
   const lockedId = firstLockedFolder(driveIdx, resolved.ids, resolved.protectedIds, unlocked);
