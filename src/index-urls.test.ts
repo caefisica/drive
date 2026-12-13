@@ -369,13 +369,13 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
     expect(Object.keys(await urlsOfIndex())).not.toContain("T1");
   });
 
-  it("links a file to the drive when a folder on its way up is not indexed", async () => {
+  it("leaves out a changed file whose folder is outside the drive", async () => {
     await init({ crawled: true });
     fake.put(file("lost", "lost.txt", "unindexed-folder"));
 
     await runIncrementalSync(0, env as never);
 
-    expect((await urlsOfIndex()).lost).toBe("/0/");
+    expect(Object.keys(await urlsOfIndex())).not.toContain("lost");
   });
 
   it("keeps a move made while a crawl's listing of the old folder was in flight", async () => {
