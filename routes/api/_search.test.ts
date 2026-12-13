@@ -231,14 +231,13 @@ describe("GET /api/search", () => {
     },
   );
 
-  it("scopes to a drive named by slug or id, and answers 400 to any other value", async () => {
-    for (const d of ["01", "1abc", "9"]) {
+  it("scopes to a drive named by id, and answers 400 to any other value", async () => {
+    for (const d of ["01", "1abc", "9", "d"]) {
       const response = await request("abc", { drive: d });
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ error: "d names no configured drive" });
     }
     expect(await names("abc", { drive: "0" })).toEqual(["abc"]);
-    expect(await names("abc", { drive: "d" })).toEqual(["abc"]);
   });
 
   describe("result links", () => {
@@ -247,10 +246,10 @@ describe("GET /api/search", () => {
     it("derives each link from the file's chain of folders", async () => {
       const found = await urls("tree-");
 
-      expect(found).toContain("/d/tree-public.txt");
-      expect(found).toContain("/d/tree-vault/");
-      expect(found).toContain("/d/tree-vault/tree-inner.txt");
-      expect(found).toContain("/d/tree-vault/tree-deep/tree-deepest.txt");
+      expect(found).toContain("/0/tree-public.txt");
+      expect(found).toContain("/0/tree-vault/");
+      expect(found).toContain("/0/tree-vault/tree-inner.txt");
+      expect(found).toContain("/0/tree-vault/tree-deep/tree-deepest.txt");
     });
 
     it("follows a folder that was renamed", async () => {
@@ -265,8 +264,8 @@ describe("GET /api/search", () => {
 
       const found = await urls("tree-");
 
-      expect(found).toContain("/d/renamed/tree-deep/tree-deepest.txt");
-      expect(found.some((url) => url.startsWith("/d/tree-vault"))).toBe(false);
+      expect(found).toContain("/0/renamed/tree-deep/tree-deepest.txt");
+      expect(found.some((url) => url.startsWith("/0/tree-vault"))).toBe(false);
     });
 
     it("tells same-named files apart by ID", async () => {
@@ -280,8 +279,8 @@ describe("GET /api/search", () => {
 
       const found = await urls("tree-public");
 
-      expect(found).toContain(`/d/tree-public.txt${sfx("pub")}`);
-      expect(found).toContain(`/d/tree-public.txt${sfx("twin")}`);
+      expect(found).toContain(`/0/tree-public.txt${sfx("pub")}`);
+      expect(found).toContain(`/0/tree-public.txt${sfx("twin")}`);
     });
 
     it("links to the drives, without asking Google, when no root ID is stored", async () => {
@@ -292,7 +291,7 @@ describe("GET /api/search", () => {
       try {
         const hits = await search("tree-public");
 
-        expect(hits.map((hit) => [hit.name, hit.url])).toEqual([["tree-public.txt", "/d/"]]);
+        expect(hits.map((hit) => [hit.name, hit.url])).toEqual([["tree-public.txt", "/0/"]]);
         expect(upstream).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllGlobals();
@@ -308,7 +307,7 @@ describe("GET /api/search", () => {
         mimeType: "text/plain",
       });
 
-      expect(await urls("tree-orphan")).toEqual(["/d/"]);
+      expect(await urls("tree-orphan")).toEqual(["/0/"]);
     });
   });
 

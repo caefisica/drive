@@ -17,7 +17,7 @@ function renderPage(component: Component, props: Record<string, unknown>): Promi
   return render({ ...component, props: Object.keys(props) } as Component, props);
 }
 
-const drive = { id: 1, slug: "bibliotecae", name: "BiblioteCAE", kind: "shared_drive" as const };
+const drive = { id: 1, name: "BiblioteCAE", kind: "shared_drive" as const };
 
 function directory(segments: string[], count: number): DirectoryPage {
   return {
@@ -25,7 +25,7 @@ function directory(segments: string[], count: number): DirectoryPage {
     drives: [drive],
     drive,
     driveIdx: 1,
-    path: "/bibliotecae/",
+    path: "/1/",
     segments,
     items: [
       {
@@ -88,10 +88,10 @@ describe("search page", () => {
     kind: "pdf" as const,
     size: 9_646_899,
     folder: "Libros / Colecciones",
-    url: "/bibliotecae/Libros/Colecciones/V1.%20Mec%C3%A1nica.pdf",
+    url: "/1/Libros/Colecciones/V1.%20Mec%C3%A1nica.pdf",
   };
   const base: SearchProps = { q: "mecanica", error: null, scope: null, hits: [hit], more: false };
-  const scope = { slug: "bibliotecae", name: "BiblioteCAE" };
+  const scope = { name: "BiblioteCAE" };
 
   it("names the drive in a hit's path only when the search spans every drive", async () => {
     const everywhere = await renderPage(SearchPage, base);

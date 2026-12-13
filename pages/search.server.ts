@@ -30,7 +30,7 @@ export const loader = defineHandler(async (c) => {
   return {
     q,
     error: null,
-    scope: scope ? { slug: scope.slug, name: scope.name } : null,
+    scope: scope ? { name: scope.name } : null,
     hits: hits.map((hit) => ({
       ...hit,
       driveName: getDrive(hit.driveIdx, c.env)?.name ?? "",

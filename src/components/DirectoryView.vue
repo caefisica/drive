@@ -10,7 +10,7 @@ const props = defineProps<{ page: DirectoryPage }>();
 // Below this many items the whole folder fits in a scroll or two and a filter only adds noise.
 const FILTER_FROM = 50;
 
-const basePath = computed(() => urlPath(props.page.drive.slug, props.page.segments, true));
+const basePath = computed(() => urlPath(props.page.drive.id, props.page.segments, true));
 const title = computed(() => props.page.segments.at(-1) ?? props.page.drive.name);
 const count = computed(() => {
   const n = props.page.items.length;
@@ -38,7 +38,7 @@ const shown = computed(() => {
 
   <div class="flex flex-col gap-4">
     <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <BreadcrumbNav :slug="page.drive.slug" :segments="page.segments" last-is-current />
+      <BreadcrumbNav :drive-id="page.drive.id" :segments="page.segments" last-is-current />
       <span class="sm:ml-auto text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
     </div>
 

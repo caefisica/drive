@@ -5,10 +5,10 @@ import { parseUrlName } from "#src/url-names";
 
 // The drive tabs are the root, so the crumbs start at the drive's first folder. Segments are URL
 // names: links keep them, labels drop the ID a shared name carries.
-const props = defineProps<{ slug: string; segments: string[]; lastIsCurrent: boolean }>();
+const props = defineProps<{ driveId: number; segments: string[]; lastIsCurrent: boolean }>();
 
 const crumbs = computed(() => {
-  let href = `/${props.slug}/`;
+  let href = `/${props.driveId}/`;
   return props.segments.map((segment) => {
     href += `${encodeURIComponent(segment)}/`;
     return { label: parseUrlName(segment).name, href };

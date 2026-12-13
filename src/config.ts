@@ -1,9 +1,8 @@
 import type { CloudEnv } from "void";
 
-// `id` keys every row, KV entry and password of the drive. `slug` names the drive in page URLs.
+// `id` keys every row, KV entry and password of the drive, and names it in page URLs.
 export type DriveConfig = {
   id: number;
-  slug: string;
   name: string;
   kind?: "my_drive" | "shared_drive" | "folder";
   rootId: string;
@@ -13,43 +12,21 @@ export type DriveConfig = {
 };
 
 // Loader props expose only these drive fields.
-export type DriveSummary = Pick<DriveConfig, "id" | "slug" | "name" | "kind">;
+export type DriveSummary = Pick<DriveConfig, "id" | "name" | "kind">;
 
-export function summarizeDrive({ id, slug, name, kind }: DriveConfig): DriveSummary {
-  return { id, slug, name, kind };
+export function summarizeDrive({ id, name, kind }: DriveConfig): DriveSummary {
+  return { id, name, kind };
 }
 
-type RawDriveConfig = Omit<DriveConfig, "id" | "slug"> & { id?: number; slug?: string };
+type RawDriveConfig = Omit<DriveConfig, "id"> & { id?: number };
 
-// Page routes that a drive slug would shadow.
-const RESERVED_SLUGS = new Set(["api", "assets", "search"]);
-
-// "E.P. de Física" becomes "ep-de-fisica".
-export function slugify(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/['.]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
-// A slug of digits only would read as an old `/<id>/` URL, which pages redirect.
 function checkDrives(drives: DriveConfig[]): void {
   const ids = new Set<number>();
-  const slugs = new Set<string>();
   for (const drive of drives) {
     if (!isDriveIdx(drive.id))
       throw new Error(`DRIVES: id ${String(drive.id)} is not a whole number`);
-    if (!/^[a-z0-9-]+$/.test(drive.slug) || /^\d+$/.test(drive.slug)) {
-      throw new Error(`DRIVES: slug "${drive.slug}" needs a letter and only a-z, 0-9 and -`);
-    }
-    if (RESERVED_SLUGS.has(drive.slug)) throw new Error(`DRIVES: slug "${drive.slug}" is reserved`);
     if (ids.has(drive.id)) throw new Error(`DRIVES: id ${drive.id} is used twice`);
-    if (slugs.has(drive.slug)) throw new Error(`DRIVES: slug "${drive.slug}" is used twice`);
     ids.add(drive.id);
-    slugs.add(drive.slug);
   }
 }
 
@@ -62,11 +39,7 @@ function parseDrives(json: string): DriveConfig[] {
   } catch {
     return [];
   }
-  const drives = raw.map((d, position) => ({
-    ...d,
-    id: d.id ?? position,
-    slug: d.slug ?? slugify(d.name),
-  }));
+  const drives = raw.map((d, position) => ({ ...d, id: d.id ?? position }));
   checkDrives(drives);
   return drives;
 }
@@ -105,8 +78,4 @@ export function parseDriveIdx(value: string | undefined): number | null {
 
 export function getDrive(id: number, env: CloudEnv["Bindings"]): DriveConfig | null {
   return getDrives(env).find((drive) => drive.id === id) ?? null;
-}
-
-export function getDriveBySlug(slug: string, env: CloudEnv["Bindings"]): DriveConfig | null {
-  return getDrives(env).find((drive) => drive.slug === slug) ?? null;
 }

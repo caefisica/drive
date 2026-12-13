@@ -10,11 +10,10 @@ export type Props = InferProps<typeof loader>;
 // dropped on every later page of another type.
 export const loader = defineHandler(async (c) => {
   const raw = c.req.param("path") ?? "";
-  const route = routePage(raw, c.env);
-  if (!route) return c.notFound();
-  if ("redirect" in route) return c.redirect(route.redirect, 301);
+  const request = routePage(raw, c.env);
+  if (!request) return c.notFound();
 
-  const page = await loadPage(route.request, raw, c.req.header("cookie"), c.env);
+  const page = await loadPage(request, raw, c.req.header("cookie"), c.env);
   if (page.type === "not-crawled") throw notCrawledError(c);
   if (page.type === "not-found") return c.notFound();
   return { page };

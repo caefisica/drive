@@ -14,7 +14,7 @@ defineProps<{ drives: DriveSummary[]; driveIdx: number }>();
     <Link
       v-for="d in drives"
       :key="d.id"
-      :href="`/${d.slug}/`"
+      :href="`/${d.id}/`"
       :aria-current="d.id === driveIdx ? 'page' : undefined"
       :class="[
         'drive-tab',

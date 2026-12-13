@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import type { CloudEnv } from "void";
 
-import { getDrive, getDriveBySlug, parseDriveIdx } from "#src/config";
+import { getDrive, parseDriveIdx } from "#src/config";
 import { batch, db, reader } from "#src/db";
 import { type FileKind, getFileKind } from "#src/file-kind";
 import { PASSWORD_FILE } from "#src/integrations/google-drive";
@@ -63,7 +63,7 @@ function phrasesOf(query: string): string[] {
 }
 
 // Reads the `q` and `d` parameters of a search URL, or names what is wrong with them. `d` is a
-// drive's slug, as pages link it, or its id.
+// drive's id.
 export function parseSearchRequest(
   q: string | undefined,
   d: string | undefined,
@@ -77,7 +77,7 @@ export function parseSearchRequest(
   if (!d) return { q: query, phrases, driveIdx: undefined };
 
   const id = parseDriveIdx(d);
-  const drive = id === null ? getDriveBySlug(d, env) : getDrive(id, env);
+  const drive = id === null ? null : getDrive(id, env);
   if (!drive) return { error: "d names no configured drive" };
   return { q: query, phrases, driveIdx: drive.id };
 }

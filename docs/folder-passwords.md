@@ -38,9 +38,9 @@ Stored in the local database.
 The script exits without writing on any argument it does not know, on a flag
 given twice, and on a flag without a value.
 
-- `--drive` is required. It is the drive's
-  [id](configuration.md#drive-id-and-slug), a plain integer. The script exits
-  without writing when it is missing or malformed.
+- `--drive` is required. It is the drive's [id](configuration.md#drive-id), a
+  plain integer. The script exits without writing when it is missing or
+  malformed.
 - `--folder-id` is the Google Drive folder ID. It defaults to the drive's
   `rootId`, so without it the password locks the whole drive.
 - `--persist-to` is the local state directory. It defaults to `.void` and cannot
