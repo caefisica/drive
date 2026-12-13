@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { Link } from "@void/vue";
-
 // Void's ErrorPageProps, restated: the SFC compiler cannot resolve a props type from a package.
 const props = defineProps<{ error: { status: number; message: string } }>();
 
@@ -17,6 +15,6 @@ const message =
     <span class="i-lucide:cloud-alert w-12 h-12 text-fg-subtle" aria-hidden="true" />
     <h1 class="text-lg font-mono text-fg">No se pudo cargar la página</h1>
     <p class="text-sm text-fg-muted max-w-sm">{{ message }}</p>
-    <Link href="/" class="btn-accent">Volver al inicio</Link>
+    <a href="/" class="btn-accent">Volver al inicio</a>
   </div>
 </template>

@@ -1,7 +1,7 @@
 import { sql, type SelectQueryBuilder } from "kysely";
 import type { CloudEnv } from "void";
 
-import { getDrive, realRootId } from "#src/config";
+import { getDrives, realRootId } from "#src/config";
 import { db } from "#src/db";
 import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { urlName, urlPath } from "#src/url-names";
@@ -17,6 +17,7 @@ export type ChainRow = Seed & {
   parentId: string | null;
   name: string;
   mimeType: string;
+  size: number | null;
   // Whether another file of the same folder carries the name, the test the path walk makes
   // before it resolves a plain name. SQLite answers 0 or 1.
   shared: number;
@@ -30,7 +31,7 @@ type SeedQuery = SelectQueryBuilder<any, any, Seed>;
 export function chainsQuery(seeds: SeedQuery) {
   return db
     .with("seeds", () => seeds)
-    .withRecursive("chain(origin, depth, id, parentId, name, mimeType, driveIdx)", (qb) =>
+    .withRecursive("chain(origin, depth, id, parentId, name, mimeType, size, driveIdx)", (qb) =>
       qb
         .selectFrom("seeds as s")
         .innerJoin("driveItems as i", (join) =>
@@ -43,6 +44,7 @@ export function chainsQuery(seeds: SeedQuery) {
           "i.parentId",
           "i.name",
           "i.mimeType",
+          "i.size",
           "i.driveIdx",
         ])
         .unionAll((eb) =>
@@ -59,12 +61,13 @@ export function chainsQuery(seeds: SeedQuery) {
               "p.parentId",
               "p.name",
               "p.mimeType",
+              "p.size",
               "p.driveIdx",
             ]),
         ),
     )
     .selectFrom("chain")
-    .select(["origin", "id", "parentId", "name", "mimeType", "driveIdx"])
+    .select(["origin", "id", "parentId", "name", "mimeType", "size", "driveIdx"])
     .select((eb) =>
       eb
         .exists(
@@ -89,17 +92,22 @@ export function rootsQuery() {
   return db.selectFrom("syncState").select(["driveIdx", "rootId"]);
 }
 
-// The ID Drive reports as the parent of each drive's top-level files. Links never ask Google:
-// without a stored root ID the links of that drive point at the drive.
-export function rootIds(
+// What a link into one drive starts from. `root` is the ID Drive reports as the parent of the
+// drive's top-level files.
+export type DriveBase = { slug: string; root: string | null };
+
+// The base of every configured drive, keyed by drive id. Links never ask Google: without a stored
+// root ID the links of that drive point at the drive.
+export function driveBases(
   rows: { driveIdx: number; rootId: string | null }[],
   env: CloudEnv["Bindings"],
-): Map<number, string | null> {
+): Map<number, DriveBase> {
+  const stored = new Map(rows.map((row) => [row.driveIdx, row.rootId]));
   return new Map(
-    rows.map(({ driveIdx, rootId }) => {
-      const drive = getDrive(driveIdx, env);
-      return [driveIdx, drive ? realRootId(drive, rootId) : null];
-    }),
+    getDrives(env).map((drive) => [
+      drive.id,
+      { slug: drive.slug, root: realRootId(drive, stored.get(drive.id)) },
+    ]),
   );
 }
 
@@ -115,12 +123,12 @@ export function chainKey(driveIdx: number, id: string): string {
 
 // A file whose chain does not reach the root, or whose root ID is unknown, links to the drive
 // itself. Each segment is the URL name the folder's listing gives the same file.
-export function chainUrl(driveIdx: number, chain: ChainRow[] | undefined, root: string | null) {
+export function chainUrl({ slug, root }: DriveBase, chain: ChainRow[] | undefined) {
   if (!chain || !root || chain.at(-1)?.parentId !== root) {
-    return urlPath(driveIdx, [], true);
+    return urlPath(slug, [], true);
   }
 
   const names = chain.map((row) => urlName(row.name, row.id, row.shared === 1)).reverse();
 
-  return urlPath(driveIdx, names, chain[0].mimeType === FOLDER_MIME);
+  return urlPath(slug, names, chain[0].mimeType === FOLDER_MIME);
 }

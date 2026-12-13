@@ -2,7 +2,7 @@
 import { ref, onMounted, onUnmounted } from "vue";
 import "virtual:uno.css";
 import "../src/styles/app.css";
-import { Link, useNavigation } from "@void/vue";
+import { useNavigation } from "@void/vue";
 import { reloadOnStaleChunk } from "../src/stale-chunks";
 
 // The server cannot know the theme; the head script in void.config.ts sets it before paint.
@@ -61,12 +61,13 @@ onUnmounted(() => {
     <header class="sticky top-0 z-50 border-b border-border">
       <div class="absolute inset-0 bg-bg/80 backdrop-blur-md" />
       <div class="relative container min-h-14 flex items-center gap-3">
-        <Link
+        <!-- A full load, because `/` answers with a redirect to the first drive. -->
+        <a
           href="/"
           class="font-mono font-bold text-fg hover:text-accent transition-colors mr-2 shrink-0"
         >
           drive
-        </Link>
+        </a>
 
         <form action="/search" method="get" role="search" class="flex-1 max-w-md">
           <div class="relative">

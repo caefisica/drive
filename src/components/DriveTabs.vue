@@ -13,12 +13,12 @@ defineProps<{ drives: DriveSummary[]; driveIdx: number }>();
   >
     <Link
       v-for="d in drives"
-      :key="d.idx"
-      :href="`/${d.idx}/`"
-      :aria-current="d.idx === driveIdx ? 'page' : undefined"
+      :key="d.id"
+      :href="`/${d.slug}/`"
+      :aria-current="d.id === driveIdx ? 'page' : undefined"
       :class="[
         'drive-tab',
-        d.idx === driveIdx
+        d.id === driveIdx
           ? 'bg-accent/10 text-fg border-accent/30'
           : 'text-fg-muted hover:text-fg hover:bg-bg-subtle border-transparent',
       ]"

@@ -38,16 +38,16 @@ Stored in the local database.
 The script exits without writing on any argument it does not know, on a flag
 given twice, and on a flag without a value.
 
-- `--drive` is required. It is the drive's index in
-  [`DRIVES`](configuration.md#drive-index), a plain integer. The script exits
+- `--drive` is required. It is the drive's
+  [id](configuration.md#drive-id-and-slug), a plain integer. The script exits
   without writing when it is missing or malformed.
 - `--folder-id` is the Google Drive folder ID. It defaults to the drive's
   `rootId`, so without it the password locks the whole drive.
 - `--persist-to` is the local state directory. It defaults to `.void` and cannot
   be combined with `--remote`.
 
-The row is keyed by drive index and folder ID. Setting a password again on the
-same folder replaces its hash. The app matches the rows against the IDs of every
+The row is keyed by drive id and folder ID. Setting a password again on the same
+folder replaces its hash. The app matches the rows against the IDs of every
 folder on the requested path, starting at the drive's `rootId`. A password on a
 folder therefore covers everything below it. A My Drive root configured as
 `root` is stored under the folder ID `root`.
@@ -62,9 +62,8 @@ bunx wrangler d1 execute drive-db --remote \
 ## Unlock
 
 [pages/[...path].server.ts](../pages/[...path].server.ts) returns the password
-form for the first locked folder on the path that the visitor has not unlocked.
-[pages/index.server.ts](../pages/index.server.ts) does the same for `/` when the
-root of drive 0 is locked. The form posts to `POST /api/unlock`
+form for the first locked folder on the path that the visitor has not unlocked,
+the drive's root included. The form posts to `POST /api/unlock`
 ([routes/api/unlock.ts](../routes/api/unlock.ts)):
 
 ```json

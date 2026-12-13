@@ -1,12 +1,13 @@
 import type { CloudEnv } from "void";
 
-import { getDrives, parseDriveIdx, summarizeDrive } from "#src/config";
+import { getDrive, getDriveBySlug, getDrives, parseDriveIdx, summarizeDrive } from "#src/config";
 import { getFileKind } from "#src/file-kind";
 import { isWorkspaceFile, WORKSPACE_EXTENSION } from "#src/integrations/google-drive";
 import { signStreamToken } from "#src/services/crypto";
 import { firstLockedFolder, getUnlockedFolders } from "#src/services/folder-access";
 import { readPath } from "#src/services/listing";
 import { renderPreview } from "#src/services/preview";
+import { urlPath } from "#src/url-names";
 
 export type PageRequest = { driveIdx: number; segments: string[]; isDirectory: boolean };
 
@@ -19,13 +20,14 @@ export type ShownPage = Exclude<
 export type DirectoryPage = Extract<ShownPage, { type: "directory" }>;
 export type FilePage = Extract<ShownPage, { type: "file" }>;
 
-// A browse URL is `/<drive>/<name>/<name>...`; a trailing slash or a bare drive asks for a folder.
-export function parsePagePath(raw: string): PageRequest | null {
+// What a browse URL asks for, or where its page moved to.
+export type PageRoute = { request: PageRequest } | { redirect: string };
+
+// A browse URL is `/<slug>/<name>/<name>...`; a trailing slash or a bare drive asks for a folder.
+// A drive's id in place of its slug is the URL form shared before slugs, which moves to the slug.
+export function routePage(raw: string, env: CloudEnv["Bindings"]): PageRoute | null {
   const parts = raw.replace(/^\//, "").split("/").filter(Boolean);
   if (parts.length === 0) return null;
-
-  const driveIdx = parseDriveIdx(parts[0]);
-  if (driveIdx === null) return null;
 
   const segments = parts.slice(1).map((segment) => {
     try {
@@ -34,8 +36,14 @@ export function parsePagePath(raw: string): PageRequest | null {
       return segment;
     }
   });
+  const isDirectory = raw.endsWith("/") || segments.length === 0;
 
-  return { driveIdx, segments, isDirectory: raw.endsWith("/") || segments.length === 0 };
+  const bySlug = getDriveBySlug(parts[0], env);
+  if (bySlug) return { request: { driveIdx: bySlug.id, segments, isDirectory } };
+
+  const id = parseDriveIdx(parts[0]);
+  const byId = id === null ? null : getDrive(id, env);
+  return byId ? { redirect: urlPath(byId.slug, segments, isDirectory) } : null;
 }
 
 // The view model of one browse page: a password gate, a folder or a file. `path` is the URL the
@@ -47,7 +55,7 @@ export async function loadPage(
   env: CloudEnv["Bindings"],
 ) {
   const drives = getDrives(env);
-  const drive = drives[driveIdx];
+  const drive = getDrive(driveIdx, env);
   if (!drive) return { type: "not-found" as const };
 
   const [resolved, unlocked] = await Promise.all([

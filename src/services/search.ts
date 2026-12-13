@@ -1,12 +1,19 @@
 import { sql } from "kysely";
 import type { CloudEnv } from "void";
 
-import { parseDriveIdx } from "#src/config";
+import { getDrive, getDriveBySlug, parseDriveIdx } from "#src/config";
 import { batch, db, reader } from "#src/db";
+import { type FileKind, getFileKind } from "#src/file-kind";
 import { PASSWORD_FILE } from "#src/integrations/google-drive";
 import type { UnlockEntry } from "#src/services/crypto";
 import { closedFolders, isHidden } from "#src/services/folder-access";
-import { chainsQuery, chainUrl, groupChains, rootIds, rootsQuery } from "#src/services/item-urls";
+import {
+  chainsQuery,
+  chainUrl,
+  driveBases,
+  groupChains,
+  rootsQuery,
+} from "#src/services/item-urls";
 
 // The trigram index matches nothing shorter.
 export const MIN_QUERY_LENGTH = 3;
@@ -18,12 +25,21 @@ const MAX_RESULTS = 50;
 const CANDIDATES = 200;
 
 // `folder` names the folders from the drive root down to the hit, joined by " / ".
-export type SearchHit = { id: string; driveIdx: number; name: string; folder: string; url: string };
+export type SearchHit = {
+  id: string;
+  driveIdx: number;
+  name: string;
+  kind: FileKind;
+  size: number | null;
+  folder: string;
+  url: string;
+};
 
 // `more` is true when matches beyond the returned hits exist.
 export type SearchResult = { hits: SearchHit[]; more: boolean };
 
-// A name matches when it holds every phrase, in any order.
+// A name matches when it holds every phrase, in any order. `driveIdx` limits the search to one
+// drive.
 export type SearchRequest = { q: string; phrases: string[]; driveIdx: number | undefined };
 
 // Splits a query into the phrases the trigram index can match. A word shorter than three characters
@@ -46,21 +62,24 @@ function phrasesOf(query: string): string[] {
   return phrases;
 }
 
-// Reads the `q` and `d` parameters of a search URL, or names what is wrong with them.
+// Reads the `q` and `d` parameters of a search URL, or names what is wrong with them. `d` is a
+// drive's slug, as pages link it, or its id.
 export function parseSearchRequest(
   q: string | undefined,
   d: string | undefined,
+  env: CloudEnv["Bindings"],
 ): SearchRequest | { error: string } {
   const query = q?.trim() ?? "";
   const phrases = phrasesOf(query);
   if (phrases.length === 0) {
     return { error: `q must be at least ${MIN_QUERY_LENGTH} characters` };
   }
-  if (d === undefined) return { q: query, phrases, driveIdx: undefined };
+  if (!d) return { q: query, phrases, driveIdx: undefined };
 
-  const driveIdx = parseDriveIdx(d);
-  if (driveIdx === null) return { error: "d must be a non-negative integer" };
-  return { q: query, phrases, driveIdx };
+  const id = parseDriveIdx(d);
+  const drive = id === null ? getDriveBySlug(d, env) : getDrive(id, env);
+  if (!drive) return { error: "d names no configured drive" };
+  return { q: query, phrases, driveIdx: drive.id };
 }
 
 // FTS5 reads a quoted string as one phrase, so its own operators and punctuation match literally,
@@ -114,26 +133,28 @@ export async function searchIndex(
   ]);
 
   const closed = closedFolders(passwords, stored, unlocked);
-  const roots = rootIds(stored, env);
+  const bases = driveBases(stored, env);
 
   const chains = groupChains(rows);
   const visible = [...chains.values()]
     .filter(
       (chain) =>
+        bases.has(chain[0].driveIdx) &&
         !isHidden(
           closed,
           chain[0].driveIdx,
           chain.map((row) => row.parentId),
         ),
     )
-    .map((chain) => {
-      const { id, driveIdx: d, name } = chain[0];
+    .map((chain): SearchHit => {
+      const { id, driveIdx: d, name, mimeType, size } = chain[0];
       const folder = chain
         .slice(1)
         .map((row) => row.name)
         .reverse()
         .join(" / ");
-      return { id, driveIdx: d, name, folder, url: chainUrl(d, chain, roots.get(d) ?? null) };
+      const url = chainUrl(bases.get(d)!, chain);
+      return { id, driveIdx: d, name, kind: getFileKind(mimeType), size, folder, url };
     })
     .sort(relevance(phrases));
 

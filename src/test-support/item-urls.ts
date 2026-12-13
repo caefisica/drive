@@ -6,8 +6,8 @@ import {
   chainKey,
   chainsQuery,
   chainUrl,
+  driveBases,
   groupChains,
-  rootIds,
   rootsQuery,
   type Seed,
 } from "#src/services/item-urls";
@@ -30,12 +30,12 @@ export async function itemUrls(
 
   const [rows, stored] = await batch(reader(env.DB), [chainsQuery(seeds), rootsQuery()]);
   const chains = groupChains(rows);
-  const roots = rootIds(stored, env);
+  const bases = driveBases(stored, env);
 
   return new Map(
     files.map(({ id, driveIdx }) => [
       id,
-      chainUrl(driveIdx, chains.get(chainKey(driveIdx, id)), roots.get(driveIdx) ?? null),
+      chainUrl(bases.get(driveIdx)!, chains.get(chainKey(driveIdx, id))),
     ]),
   );
 }

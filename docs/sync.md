@@ -92,8 +92,8 @@ writes, such as the daily write limit, because writing `error` fails too.
 ([routes/api/webhook/[driveIdx].ts](../routes/api/webhook/[driveIdx].ts)). It
 answers 403 unless the `X-Goog-Channel-Token` header equals `WEBHOOK_SECRET`,
 compared in constant time, so the route is off while that variable is unset. It
-answers 400 when the drive index is not a plain non-negative integer. Otherwise
-it answers 200 and syncs after the response.
+answers 400 when the drive id is not a plain non-negative integer. Otherwise it
+answers 200 and syncs after the response.
 
 The app does not register the watch. Register it once per drive with the Drive
 API, using an access token for that drive. `token` must equal `WEBHOOK_SECRET`:

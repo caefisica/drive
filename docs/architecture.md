@@ -22,7 +22,7 @@ queue ── queues/crawl.ts ──────┘          │
 | Path                                  | Responsibility                                                                                                                                              |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                             |
-| `src/config.ts`                       | Parses `DRIVES` into `DriveConfig`. A drive's index is its position.                                                                                        |
+| `src/config.ts`                       | Parses and checks `DRIVES` into `DriveConfig`: each drive's stored id and its URL slug.                                                                     |
 | `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the My Drive root ID, changes, file bytes and Workspace exports. The token's [KV key](#kv-keys). |
 | `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                          |
 | `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                       |
@@ -39,7 +39,7 @@ queue ── queues/crawl.ts ──────┘          │
 | `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
 | `src/services/drive-sync.ts`          | Writes `drive_items`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, the crawl's start and steps.                                         |
 | `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
-| `pages/index.*`, `pages/[...path].*`  | Home and every `/<drive>/<path>` URL. The `.server.ts` loader passes the URL and cookie to `loadPage` and sets the status from its result.                  |
+| `pages/index.*`, `pages/[...path].*`  | `/` redirects to the first drive. Every `/<slug>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.              |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
 | `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
 | `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
@@ -53,16 +53,18 @@ queue ── queues/crawl.ts ──────┘          │
 
 ## Viewing a path
 
-`pages/[...path].server.ts` hands the URL to `loadPage` in
-`src/services/page.ts`, which splits it into a drive index and folder names and
-calls `readPath`. One D1 batch reads the drive's crawl state, walks the names to
-Drive IDs with a recursive query, finds which folders on the walk hold a row in
-`folder_passwords`, and, for a URL that ends in `/`, lists the folder. The page
-answers 503 until the drive's first crawl ends, whatever the depth of the path.
-If a folder on the walk holds a password and the `drive_unlock` cookie does not
-cover it, the page shows the password form. Otherwise it shows the listing, or
-takes a file's metadata from its index row and signs a stream token. A page
-makes one D1 round trip, writes nothing, and never asks Google for a listing.
+`pages/[...path].server.ts` hands the URL to `routePage` in
+`src/services/page.ts`, which splits it into a drive slug and folder names. A
+numeric first segment that is a drive's id answers a 301 to the slug URL. Then
+`loadPage` calls `readPath` with the drive's id. One D1 batch reads the drive's
+crawl state, walks the names to Drive IDs with a recursive query, finds which
+folders on the walk hold a row in `folder_passwords`, and, for a URL that ends
+in `/`, lists the folder. The page answers 503 until the drive's first crawl
+ends, whatever the depth of the path. If a folder on the walk holds a password
+and the `drive_unlock` cookie does not cover it, the page shows the password
+form. Otherwise it shows the listing, or takes a file's metadata from its index
+row and signs a stream token. A page makes one D1 round trip, writes nothing,
+and never asks Google for a listing.
 
 Pages and search read D1 through `reader`, a session that lets D1 answer from
 the nearest read replica. Such a read may trail the primary by a moment. The
@@ -129,14 +131,14 @@ that fails during the probe leaves the file served as stored.
 
 ## URL names
 
-A URL is a drive index and one URL name per folder on the way down.
+A URL is a drive slug and one URL name per folder on the way down.
 [Browsing](browsing.md#duplicate-names) states the rule. The code applies it in
 one place, `src/url-names.ts`, and every listing and lookup goes through it:
 
 - A listing from `readPath` holds the whole folder, because whether a name is
-  shared depends on every other file of the folder. The home page and folder
-  pages list through it. It orders folders first, then names without regard to
-  case, then the newest file.
+  shared depends on every other file of the folder. Folder pages list through
+  it. It orders folders first, then names without regard to case, then the
+  newest file.
 - The walk in `readPath` is the lookup for the same rule. A plain segment
   matches a file only when no sibling shares its name, so a URL and the listing
   that produced it agree.
@@ -228,16 +230,14 @@ on the real ID. The crawl's `start` asks Google for it with `resolveFolderId`
 and stores it with the crawl's first state. Pages and search read it with the
 rest of the drive's state and never ask Google. A drive whose row lacks it
 answers as not crawled. A shared drive's `rootId` is its real ID already. If the
-refresh token at a drive index is replaced by one for a different account,
-re-crawl the drive: the stored root and every indexed row belong to the old
-account.
+refresh token at a drive id is replaced by one for a different account, re-crawl
+the drive: the stored root and every indexed row belong to the old account.
 
-`crawled_at` decides what a page does. While it is null, home and folder pages
-answer 503 with a message, because the index is partial. A later crawl leaves it
-set, so pages keep serving the previous crawl's rows until it ends. The crawl
-keeps one `crawl_pending` row per folder still to list. The `start` inserts the
-root. A `step` removes the folders it listed and inserts their subfolders in one
-batch.
+`crawled_at` decides what a page does. While it is null, folder pages answer 503
+with a message, because the index is partial. A later crawl leaves it set, so
+pages keep serving the previous crawl's rows until it ends. The crawl keeps one
+`crawl_pending` row per folder still to list. The `start` inserts the root. A
+`step` removes the folders it listed and inserts their subfolders in one batch.
 
 ### Statuses
 
@@ -299,8 +299,8 @@ from spending the Worker's CPU time.
 
 ## KV keys
 
-Every key carries the drive index, so reordering `DRIVES` points each key at
-another drive. KV holds no folder listing and no file metadata: Cloudflare
+Every key carries the drive id, which is the drive's position when `DRIVES`
+gives no `id`. KV holds no folder listing and no file metadata: Cloudflare
 limits the puts a day, and D1 holds that data already. Both keys expire and
 rebuild themselves.
 

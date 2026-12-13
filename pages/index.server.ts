@@ -1,23 +1,11 @@
 import { defineHandler, defineHead } from "void";
-import type { InferProps } from "void";
 import { getDrives } from "#src/config";
-import { notCrawledError } from "#src/services/listing";
-import { loadPage } from "#src/services/page";
 
-export type Props = InferProps<typeof loader>;
-
-// One `page` key, as in `[...path].server.ts`.
+// The site opens on the first drive. A 302 keeps that choice free to change.
 export const loader = defineHandler(async (c) => {
-  if (getDrives(c.env).length === 0) return { page: { type: "no-config" as const } };
-
-  const page = await loadPage(
-    { driveIdx: 0, segments: [], isDirectory: true },
-    "/",
-    c.req.header("cookie"),
-    c.env,
-  );
-  if (page.type === "not-found" || page.type === "not-crawled") throw notCrawledError(c);
-  return { page };
+  const first = getDrives(c.env)[0];
+  if (first) return c.redirect(`/${first.slug}/`, 302);
+  return {};
 });
 
 export const head = defineHead(() => ({ title: "Drive de @caefisica", titleTemplate: "" }));

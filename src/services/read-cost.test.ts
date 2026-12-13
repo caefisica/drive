@@ -123,7 +123,7 @@ describe("rows billed per request", () => {
   });
 
   it("a search reads its matches and their chains", async () => {
-    const request = parseSearchRequest("notes 42 7", "0");
+    const request = parseSearchRequest("notes 42 7", "0", env);
     if ("error" in request) throw new Error(request.error);
     const rows = await rowsReadBy(() => searchIndex(request, [], env));
 
