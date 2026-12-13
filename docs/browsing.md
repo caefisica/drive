@@ -24,6 +24,10 @@ and `10` sorts before `2`.
 - A change in Drive shows once [sync](sync.md#incremental-sync) has applied it.
 - While a drive's first crawl is unfinished, its pages answer 503 with "not
   indexed yet".
+- A folder of more than 50 items shows a filter box. It narrows the list in the
+  browser by name, ignoring case and accents.
+- Files show their size and date. Folders show neither, because Drive's date on
+  a folder does not follow the files inside it.
 
 ### Duplicate names
 
@@ -40,14 +44,18 @@ sibling shares keeps its plain name.
 
 The viewer follows the file's MIME type.
 
-| MIME type                                             | Viewer                                                         |
-| ----------------------------------------------------- | -------------------------------------------------------------- |
-| `video/*`, `audio/*`                                  | Player. The stream answers `Range` requests, so seeking works. |
-| `image/*`, `application/pdf`                          | Image, PDF viewer.                                             |
-| `text/markdown`, `text/x-markdown`                    | Rendered Markdown. Raw HTML inside it is escaped.              |
-| other `text/*`, `application/json`, `application/xml` | Highlighted code. The language comes from the file extension.  |
-| Google Docs, Sheets, Slides, Drawings                 | An export button: `.docx`, `.xlsx`, `.pptx`, `.svg`.           |
-| anything else                                         | The file name and a download button.                           |
+| MIME type                                             | Viewer                                                                |
+| ----------------------------------------------------- | --------------------------------------------------------------------- |
+| `video/*`, `audio/*`                                  | Player. The stream answers `Range` requests, so seeking works.        |
+| `image/*`                                             | Image.                                                                |
+| `application/pdf`                                     | PDF viewer at 768 px or wider with a mouse, else an "Abrir PDF" link. |
+| `text/markdown`, `text/x-markdown`                    | Rendered Markdown. Raw HTML inside it is escaped.                     |
+| other `text/*`, `application/json`, `application/xml` | Highlighted code. The language comes from the file extension.         |
+| Google Docs, Sheets, Slides, Drawings                 | An export button: `.docx`, `.xlsx`, `.pptx`, `.svg`.                  |
+| anything else                                         | The file name and a download button.                                  |
+
+The player keeps each file's position in the browser's `localStorage` and starts
+there on the next visit. A position within 10 seconds of either end is not kept.
 
 Stream and export links expire at the end of the next whole hour. See
 [Folder passwords](folder-passwords.md#signed-links).
@@ -69,7 +77,7 @@ search all drives.
 - It returns at most 50 results. Names where more search words start a word come
   first, then shorter names, then the rest by name.
 - `d=<slug or id>` limits it to one drive. A `d` that names no configured drive
-  answers 400.
+  answers 400 from the API. The page searches every drive instead.
 - A file named `.password` never appears.
 - A result links to the file through every folder name on the way, by the same
   URL names the folders list, so only [duplicate names](#duplicate-names) carry

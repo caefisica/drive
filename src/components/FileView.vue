@@ -1,31 +1,19 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { FileKind } from "#src/file-kind";
 import { formatDate, formatSize } from "#src/format";
+import { KIND_DISPLAY } from "#src/kind-display";
 import type { FilePage } from "#src/services/page";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
 import MediaPlayer from "#src/components/MediaPlayer.vue";
+import PdfView from "#src/components/PdfView.vue";
 
 const props = defineProps<{ page: FilePage }>();
-
-const KIND_LABELS: Record<FileKind, string> = {
-  folder: "Carpeta",
-  video: "Video",
-  audio: "Audio",
-  image: "Imagen",
-  pdf: "PDF",
-  code: "Código",
-  markdown: "Markdown",
-  document: "Documento",
-  archive: "Archivo comprimido",
-  other: "",
-};
 
 const kind = computed(() => props.page.file.kind);
 
 const details = computed(() =>
   [
-    KIND_LABELS[kind.value],
+    KIND_DISPLAY[kind.value].label,
     formatSize(props.page.file.size),
     formatDate(props.page.file.modifiedTime),
   ]
@@ -59,6 +47,7 @@ const details = computed(() =>
       :kind="kind"
       :src="page.streamUrl"
       :name="page.file.name"
+      :resume-key="page.file.id"
     />
 
     <div v-else-if="kind === 'image'" class="flex justify-center">
@@ -69,12 +58,7 @@ const details = computed(() =>
       />
     </div>
 
-    <iframe
-      v-else-if="kind === 'pdf'"
-      :src="page.streamUrl"
-      :title="page.file.name"
-      class="w-full h-[80vh] rounded-xl border border-border bg-white"
-    />
+    <PdfView v-else-if="kind === 'pdf'" :src="page.streamUrl" :name="page.file.name" />
 
     <div
       v-else-if="kind === 'code' && page.renderedHtml"
