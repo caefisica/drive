@@ -17,6 +17,11 @@ export default defineScheduled(async (_, env) => {
   });
 
   if (failed.length > 0) {
+    // Void logs only the stack of the thrown error, which drops an AggregateError's causes.
+    for (const failure of failed) {
+      console.error(`sync failed for drive ${failure.idx}`, failure.reason);
+    }
+
     throw new AggregateError(
       failed.map((failure) => failure.reason),
       `sync failed for drive ${failed.map((failure) => failure.idx).join(", ")}`,
