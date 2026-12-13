@@ -5,6 +5,9 @@
     "workers_dev": true,
     "preview_urls": true,
     "routes": [],
+    "observability": {
+      "enabled": true
+    },
     "ratelimits": [
       {
         "name": "UNLOCK_LIMITER",
@@ -18,6 +21,9 @@
   },
   "resolved": {
     "name": "drive",
+    "workers_dev": true,
+    "preview_urls": true,
+    "routes": [],
     "ratelimits": [
       {
         "name": "UNLOCK_LIMITER",
@@ -43,9 +49,9 @@
         "id": "8477960ffeb4403ab713ba745f634507"
       }
     ],
-    "workers_dev": true,
-    "preview_urls": true,
-    "routes": []
+    "observability": {
+      "enabled": true
+    }
   },
-  "text": "{\n  \"name\": \"drive\",\n  \"ratelimits\": [\n    {\n      \"name\": \"UNLOCK_LIMITER\",\n      \"namespace_id\": \"1001\",\n      \"simple\": {\n        \"limit\": 10,\n        \"period\": 60\n      }\n    }\n  ],\n  \"account_id\": \"165a663123262d8ba6c08e92cff7e056\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"drive-db\",\n      \"database_id\": \"0cc8987c-48ee-4737-b9a4-5d0b365298a8\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"kv_namespaces\": [\n    {\n      \"binding\": \"KV\",\n      \"id\": \"8477960ffeb4403ab713ba745f634507\"\n    }\n  ],\n  \"workers_dev\": true,\n  \"preview_urls\": true,\n  \"routes\": []\n}\n"
+  "text": "{\n  \"name\": \"drive\",\n  \"workers_dev\": true,\n  \"preview_urls\": true,\n  \"routes\": [],\n  \"ratelimits\": [\n    {\n      \"name\": \"UNLOCK_LIMITER\",\n      \"namespace_id\": \"1001\",\n      \"simple\": {\n        \"limit\": 10,\n        \"period\": 60\n      }\n    }\n  ],\n  \"account_id\": \"165a663123262d8ba6c08e92cff7e056\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"drive-db\",\n      \"database_id\": \"0cc8987c-48ee-4737-b9a4-5d0b365298a8\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"kv_namespaces\": [\n    {\n      \"binding\": \"KV\",\n      \"id\": \"8477960ffeb4403ab713ba745f634507\"\n    }\n  ],\n  \"observability\": {\n    \"enabled\": true\n  }\n}\n"
 }
