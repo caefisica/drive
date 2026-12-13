@@ -1,6 +1,6 @@
 import { defineQueue } from "void";
 import { queues } from "void/queues";
-import { crawlStep, startCrawl, type CrawlMessage } from "#src/services/drive-sync";
+import { crawlStep, startCrawl, type CrawlMessage } from "#src/services/sync-crawl";
 
 export const maxBatchSize = 1;
 export const maxBatchTimeout = 30;

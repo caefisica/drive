@@ -11,10 +11,10 @@ listings.
 browser ── pages/ ── src/services/page.ts ── listing.ts ── D1
         ── routes/api/* ──────────────────── search.ts ──┘
 
-cron ── crons/sync.ts ─────────┐
-Drive ── routes/api/webhook ───┤── src/services/drive-sync.ts ── D1
-queue ── queues/crawl.ts ──────┘          │
-                                          └── src/integrations/google-drive.ts ── Google Drive
+cron ── crons/sync.ts ───────┐
+Drive ── routes/api/webhook ─┴── drive-sync.ts ── sync-feed.ts ──┐
+queue ── queues/crawl.ts ─────────────────────── sync-crawl.ts ──┤── sync-rows.ts ── D1
+                                                                 └── google-drive.ts ── Google Drive
 ```
 
 ## Code map
@@ -25,6 +25,7 @@ queue ── queues/crawl.ts ──────┘          │
 | `src/config.ts`                       | Parses and checks `DRIVES` into `DriveConfig`: each drive's stored id and its URL slug.                                                                     |
 | `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the My Drive root ID, changes, file bytes and Workspace exports. The token's [KV key](#kv-keys). |
 | `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                          |
+| `src/kind-display.ts`                 | The one table of each kind's icon and label, used by listings, file pages and search.                                                                       |
 | `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                       |
 | `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order. |
 | `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                         |
@@ -37,7 +38,10 @@ queue ── queues/crawl.ts ──────┘          │
 | `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
 | `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
 | `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
-| `src/services/drive-sync.ts`          | Writes `drive_items`, `crawl_pending` and `sync_state`: `syncDrive`, incremental sync, the crawl's start and steps.                                         |
+| `src/services/drive-sync.ts`          | `syncDrive`: runs the change feed, or claims a crawl and queues its next message.                                                                           |
+| `src/services/sync-feed.ts`           | The change feed: applies Google's changes from the stored page token.                                                                                       |
+| `src/services/sync-crawl.ts`          | The crawl's start and steps, and its end, which deletes unreachable rows and replays the feed.                                                              |
+| `src/services/sync-rows.ts`           | The statements both writers share: the guarded upsert and delete of `drive_items` rows.                                                                     |
 | `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
 | `pages/index.*`, `pages/[...path].*`  | `/` redirects to the first drive. Every `/<slug>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.              |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
@@ -206,11 +210,12 @@ Each configured drive has one `sync_state` row. A drive is indexed in two
 phases: an initial crawl that walks every folder, then incremental syncs that
 apply Google's change feed from a stored page token.
 
-`syncDrive` (`src/services/drive-sync.ts`) is the entry point for both. The cron
-(`crons/sync.ts`) and the webhook (`routes/api/webhook/[driveIdx].ts`) call it.
-It runs an incremental sync when the drive has a page token and no crawl runs.
-Otherwise it queues the crawl's `start` message, or the next `step` of a crawl
-that went silent. [Sync](sync.md) covers the behavior of each path.
+`syncDrive` ([src/services/drive-sync.ts](../src/services/drive-sync.ts)) is the
+entry point for both. The cron (`crons/sync.ts`) and the webhook
+(`routes/api/webhook/[driveIdx].ts`) call it. It runs an incremental sync when
+the drive has a page token and no crawl runs. Otherwise it queues the crawl's
+`start` message, or the next `step` of a crawl that went silent. [Sync](sync.md)
+covers the behavior of each path.
 
 ## sync_state
 
@@ -323,14 +328,16 @@ page still shows the preview it rendered.
 - Routes and page loaders parse the request and shape the response. The reads,
   writes and checks they need live in `src/services/`. A page's view model is
   built in `src/services/page.ts`, not in its loader.
-- Only `src/services/drive-sync.ts` writes `drive_items`. It inserts and updates
-  only each file's own fields. `src/services/listing.ts`,
-  `src/services/item-urls.ts`, `src/services/search.ts` and
-  `src/services/media-stream.ts` only read it.
+- Only the sync modules write `drive_items`. `src/services/sync-rows.ts` holds
+  the upsert and delete that the crawl and the feed share, and
+  `src/services/sync-crawl.ts` adds the crawl's deletes of unlisted and
+  unreachable rows. The upsert writes only each file's own fields.
+  `src/services/listing.ts`, `src/services/item-urls.ts`,
+  `src/services/search.ts` and `src/services/media-stream.ts` only read it.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
   Reading a folder's password hash lives in `src/services/folder-access.ts`.
   Only `scripts/store-password.ts` writes `folder_passwords`.
-- D1 binds at most 100 parameters to a statement. `src/services/drive-sync.ts`
+- D1 binds at most 100 parameters to a statement. `src/services/sync-rows.ts`
   passes the rows of an insert as one JSON parameter, read with `json_each`, up
   to 200 rows a statement.
 

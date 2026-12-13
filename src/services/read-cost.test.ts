@@ -5,7 +5,7 @@ import { FakeDrive, file } from "#src/test-support/fake-drive";
 import { bindings } from "#src/test-support/platform";
 import { all, db } from "#src/db";
 import { clearTables, insertRows } from "#src/test-support/tables";
-import { crawlStep } from "./drive-sync";
+import { crawlStep } from "./sync-crawl";
 import { readPath } from "./listing";
 import { parseSearchRequest, searchIndex } from "./search";
 

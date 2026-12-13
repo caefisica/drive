@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { all, db } from "#src/db";
-import { runIncrementalSync, syncDrive } from "#src/services/drive-sync";
+import { syncDrive } from "#src/services/drive-sync";
+import { runIncrementalSync } from "#src/services/sync-feed";
 import { itemUrls } from "#src/test-support/item-urls";
 import { bindings } from "#src/test-support/platform";
 import crawl from "./crawl";

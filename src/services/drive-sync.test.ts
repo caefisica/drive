@@ -11,7 +11,9 @@ import {
 } from "#src/integrations/google-drive";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows, rowsOf } from "#src/test-support/tables";
-import { crawlStep, runIncrementalSync, startCrawl, syncDrive } from "./drive-sync";
+import { syncDrive } from "./drive-sync";
+import { crawlStep, startCrawl } from "./sync-crawl";
+import { runIncrementalSync } from "./sync-feed";
 
 vi.mock("#src/integrations/google-drive", async (importOriginal) => ({
   ...(await importOriginal<typeof GoogleDrive>()),
