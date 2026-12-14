@@ -7,6 +7,9 @@ import type { DriveFile } from "#src/integrations/google-drive";
 // limit.
 const ROWS_PER_INSERT = 200;
 
+// The folders one crawl or subtree step lists with a single Drive query.
+export const FOLDERS_PER_STEP = 20;
+
 export type ItemRow = ReturnType<typeof itemRow>;
 
 // True while the drive's state still matches what the writer read. A D1 batch runs every statement
@@ -112,10 +115,50 @@ function upsertChunk(driveIdx: number, rows: ItemRow[], guard: Guard) {
     );
 }
 
-export function deleteItem(driveIdx: number, id: string, guard: Guard) {
+// Deletes the children of the listed folders that the listing no longer holds: they were deleted,
+// trashed or moved out of the drive's tree. A child moved within the tree is written again where
+// it was listed.
+export function deleteUnlisted(
+  driveIdx: number,
+  folderIds: string[],
+  files: DriveFile[],
+  guard: Guard,
+) {
   return db
     .deleteFrom("driveItems")
     .where("driveIdx", "=", driveIdx)
-    .where("id", "=", id)
+    .where("parentId", "in", folderIds)
+    .where(
+      "id",
+      "not in",
+      db.selectFrom(jsonRows(files.map((f) => f.id))).select(sql<string>`j.value`.as("id")),
+    )
+    .where(guard);
+}
+
+// Deletes the rows and everything stored under them, so a folder that leaves the drive takes its
+// subtree with it. An ID the index does not hold costs one lookup.
+export function deleteSubtrees(driveIdx: number, ids: string[], guard: Guard) {
+  return db
+    .withRecursive("gone(id)", (qb) =>
+      qb
+        .selectFrom("driveItems")
+        .select("id")
+        .where("driveIdx", "=", driveIdx)
+        .where("id", "in", qb.selectFrom(jsonRows(ids)).select(sql<string>`j.value`.as("id")))
+        .union(
+          // CROSS JOIN keeps gone as the outer loop, so each folder looks up its children through
+          // idx_di_siblings.
+          qb
+            .selectFrom("gone")
+            .crossJoin("driveItems")
+            .select("driveItems.id")
+            .where("driveItems.driveIdx", "=", driveIdx)
+            .whereRef("driveItems.parentId", "=", "gone.id"),
+        ),
+    )
+    .deleteFrom("driveItems")
+    .where("driveIdx", "=", driveIdx)
+    .where("id", "in", (eb) => eb.selectFrom("gone").select("gone.id"))
     .where(guard);
 }

@@ -13,7 +13,7 @@ browser ── pages/ ── src/services/page.ts ── listing.ts ── D1
 
 cron ── crons/sync.ts ───────┐
 Drive ── routes/api/webhook ─┴── drive-sync.ts ── sync-feed.ts ──┐
-queue ── queues/crawl.ts ─────────────────────── sync-crawl.ts ──┤── sync-rows.ts ── D1
+queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtree.ts ┤── sync-rows.ts ── D1
                                                                  └── google-drive.ts ── Google Drive
 ```
 
@@ -41,7 +41,8 @@ queue ── queues/crawl.ts ─────────────────
 | `src/services/drive-sync.ts`          | `syncDrive`: runs the change feed, or claims a crawl and queues its next message.                                                                           |
 | `src/services/sync-feed.ts`           | The change feed: applies Google's changes from the stored page token.                                                                                       |
 | `src/services/sync-crawl.ts`          | The crawl's start and steps, and its end, which deletes unreachable rows and replays the feed.                                                              |
-| `src/services/sync-rows.ts`           | The statements both writers share: the guarded upsert and delete of `drive_items` rows.                                                                     |
+| `src/services/sync-subtree.ts`        | Lists the contents of folders the feed brought in, one level a step.                                                                                        |
+| `src/services/sync-rows.ts`           | The statements the writers share: the guarded upsert of `drive_items` rows and the deletes of unlisted rows and subtrees.                                   |
 | `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
 | `pages/index.*`, `pages/[...path].*`  | `/` loads the first drive's root. Every `/<id>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.                |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
@@ -52,7 +53,7 @@ queue ── queues/crawl.ts ─────────────────
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
 | `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
 | `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule.                                                                                                            |
-| `queues/crawl.ts`                     | Full crawl of a drive: a start, then steps of up to 20 folders, each queuing the next.                                                                      |
+| `queues/crawl.ts`                     | Full crawl of a drive (a start, then steps of up to 20 folders, each queuing the next) and the feed's subtree steps.                                        |
 | `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                  |
 
 ## Viewing a path
@@ -196,9 +197,9 @@ rows the root no longer reaches, which are the contents of deleted folders and
 files the feed wrote outside the root. Both the crawl and the feed update a row
 only when a field differs, because D1 bills every row written.
 
-The feed deletes the row of a removed or trashed file. It also deletes a row
-whose file is now named `.password`, and writes no row for such a file, because
-listings and search hide it.
+The feed deletes the row of a removed or trashed file, with the rows stored
+under it. It also deletes a row whose file is now named `.password`, and writes
+no row for such a file, because listings and search hide it.
 
 A folder page shows a change once the feed has applied it: at the next cron tick
 (every 15 minutes), or at once when a webhook arrives.
@@ -328,11 +329,11 @@ page still shows the preview it rendered.
   writes and checks they need live in `src/services/`. A page's view model is
   built in `src/services/page.ts`, not in its loader.
 - Only the sync modules write `drive_items`. `src/services/sync-rows.ts` holds
-  the upsert and delete that the crawl and the feed share, and
-  `src/services/sync-crawl.ts` adds the crawl's deletes of unlisted and
-  unreachable rows. The upsert writes only each file's own fields.
-  `src/services/listing.ts`, `src/services/item-urls.ts`,
-  `src/services/search.ts` and `src/services/media-stream.ts` only read it.
+  the upsert and deletes that the crawl, the feed and the subtree steps share,
+  and `src/services/sync-crawl.ts` adds the crawl's delete of unreachable rows.
+  The upsert writes only each file's own fields. `src/services/listing.ts`,
+  `src/services/item-urls.ts`, `src/services/search.ts` and
+  `src/services/media-stream.ts` only read it.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
   Reading a folder's password hash lives in `src/services/folder-access.ts`.
   Only `scripts/store-password.ts` writes `folder_passwords`.
