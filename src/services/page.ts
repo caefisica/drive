@@ -1,7 +1,7 @@
 import type { CloudEnv } from "void";
 
 import { getDrive, getDrives, parseDriveIdx, summarizeDrive } from "#src/config";
-import { getFileKind, type FileKind } from "#src/file-kind";
+import { getFileKind, OFFICE_VIEWER_LIMIT, type FileKind } from "#src/file-kind";
 import {
   hasPdfPreview,
   isWorkspaceFile,
@@ -69,11 +69,25 @@ function neighbours(
   };
 }
 
+// Microsoft's viewer fetches the file itself, so it needs an absolute URL. It fetches once, when
+// the page opens, so the stream token's expiry does not cut a long view short.
+function officeViewerUrl(
+  file: Pick<ListedFile, "mimeType" | "size">,
+  streamUrl: string,
+  origin: string,
+): string | null {
+  const limit = OFFICE_VIEWER_LIMIT[file.mimeType];
+  if (!limit || !file.size || file.size > limit) return null;
+  const src = encodeURIComponent(new URL(streamUrl, origin).href);
+  return `https://view.officeapps.live.com/op/embed.aspx?src=${src}`;
+}
+
 // The view model of one browse page: a password gate, a folder or a file. `path` is the URL the
-// page answers, so the gate can send the visitor back to it.
+// page answers, so the gate can send the visitor back to it; `origin` is the site's own.
 export async function loadPage(
   { driveIdx, segments, isDirectory }: PageRequest,
   path: string,
+  origin: string,
   cookie: string | undefined,
   env: CloudEnv["Bindings"],
 ) {
@@ -116,16 +130,18 @@ export async function loadPage(
   );
 
   const parentSegments = segments.slice(0, -1);
+  const streamUrl = `/api/stream/${finalId}${query}`;
   return {
     type: "file" as const,
     ...frame,
     segments: parentSegments,
     file: { ...file, kind },
     neighbours: neighbours(listing ?? [], file.id, kind, urlPath(driveIdx, parentSegments, true)),
-    streamUrl: `/api/stream/${finalId}${query}`,
+    streamUrl,
     exportUrl: isWorkspaceFile(file.mimeType) ? `/api/export/${finalId}${query}` : null,
     exportExt: WORKSPACE_EXTENSION[file.mimeType] ?? "",
     previewUrl: hasPdfPreview(file.mimeType) ? `/api/export/${finalId}${query}&as=pdf` : null,
+    officeUrl: kind === "office" ? officeViewerUrl(file, streamUrl, origin) : null,
     renderedHtml,
   };
 }

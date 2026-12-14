@@ -17,6 +17,7 @@ export const KIND_DISPLAY: Record<FileKind, KindDisplay> = {
   code: { icon: "i-lucide:code", label: "Código" },
   markdown: { icon: "i-lucide:file-text", label: "Markdown" },
   document: { icon: "i-lucide:file-spreadsheet", label: "Documento" },
+  office: { icon: "i-lucide:file-text", label: "Documento de Office" },
   archive: { icon: "i-lucide:archive", label: "Archivo comprimido" },
   other: { icon: "i-lucide:file", label: "" },
 };

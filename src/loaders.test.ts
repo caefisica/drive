@@ -398,6 +398,38 @@ describe("page loaders", () => {
     expect(form).toMatchObject({ type: "file", exportUrl: null, exportExt: "", previewUrl: null });
   });
 
+  it("open an Office file in Microsoft's viewer up to its size limit", async () => {
+    const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    await insertRows(d1, "driveItems", [
+      {
+        id: "deck",
+        name: "deck.pptx",
+        mimeType: pptx,
+        size: 10 * 2 ** 20,
+        driveIdx: 0,
+        parentId: "docs",
+      },
+      {
+        id: "sheet",
+        name: "sheet.xlsx",
+        mimeType: xlsx,
+        size: 6 * 2 ** 20,
+        driveIdx: 0,
+        parentId: "docs",
+      },
+    ]);
+    const deck = await pageOf(await render(pathApp, "/0/docs/deck.pptx"));
+    const sheet = await pageOf(await render(pathApp, "/0/docs/sheet.xlsx"));
+
+    const viewer = new URL(String(deck.officeUrl));
+    expect(viewer.origin + viewer.pathname).toBe("https://view.officeapps.live.com/op/embed.aspx");
+    expect(viewer.searchParams.get("src")).toBe(
+      new URL(String(deck.streamUrl), "http://localhost").href,
+    );
+    expect(sheet).toMatchObject({ file: { kind: "office" }, officeUrl: null });
+  });
+
   it("highlight a code file and render a Markdown file", async () => {
     const code = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/main.py"));
     const guide = await pageOf<Record<string, string>>(await render(pathApp, "/0/code/guide.md"));

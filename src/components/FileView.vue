@@ -7,6 +7,7 @@ import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
 import FileNav from "#src/components/FileNav.vue";
 import ImageView from "#src/components/ImageView.vue";
 import MediaPlayer from "#src/components/MediaPlayer.vue";
+import OfficeView from "#src/components/OfficeView.vue";
 import PdfView from "#src/components/PdfView.vue";
 
 const props = defineProps<{ page: FilePage }>();
@@ -75,6 +76,14 @@ const details = computed(() =>
       :name="page.file.name"
     />
 
+    <OfficeView
+      v-else-if="page.officeUrl"
+      :key="page.file.id"
+      :src="page.officeUrl"
+      :name="page.file.name"
+      :mime-type="page.file.mimeType"
+    />
+
     <div
       v-else-if="kind === 'code' && page.renderedHtml"
       v-html="page.renderedHtml"
@@ -89,7 +98,10 @@ const details = computed(() =>
 
     <div v-else class="flex flex-col items-center gap-4 py-16 text-center">
       <span class="i-lucide:file w-16 h-16 text-fg-subtle" aria-hidden="true" />
-      <p class="text-sm text-fg-muted">Este archivo no tiene vista previa.</p>
+      <p v-if="kind === 'office'" class="text-sm text-fg-muted">
+        Este archivo es muy grande para la vista previa. Descárgalo para abrirlo.
+      </p>
+      <p v-else class="text-sm text-fg-muted">Este archivo no tiene vista previa.</p>
     </div>
 
     <FileNav :nav="page.neighbours" />

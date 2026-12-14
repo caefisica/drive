@@ -9,6 +9,7 @@ export type FileKind =
   | "code"
   | "markdown"
   | "document"
+  | "office"
   | "archive"
   | "other";
 
@@ -19,6 +20,19 @@ const ARCHIVES = new Set([
   "application/x-tar",
   "application/gzip",
 ]);
+
+// The largest file Microsoft's Office viewer opens, per format: 10 MB for Word and PowerPoint, 5 MB
+// for Excel.
+export const OFFICE_VIEWER_LIMIT: Record<string, number> = {
+  "application/msword": 10 * 2 ** 20,
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": 10 * 2 ** 20,
+  "application/vnd.ms-powerpoint": 10 * 2 ** 20,
+  "application/vnd.ms-powerpoint.presentation.macroenabled.12": 10 * 2 ** 20,
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": 10 * 2 ** 20,
+  "application/vnd.openxmlformats-officedocument.presentationml.slideshow": 10 * 2 ** 20,
+  "application/vnd.ms-excel": 5 * 2 ** 20,
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": 5 * 2 ** 20,
+};
 
 // How a page shows a file: which viewer, or which icon in a listing.
 export function getFileKind(mimeType: string): FileKind {
@@ -35,6 +49,7 @@ export function getFileKind(mimeType: string): FileKind {
   )
     return "code";
   if (mimeType.startsWith("application/vnd.google-apps.")) return "document";
+  if (mimeType in OFFICE_VIEWER_LIMIT) return "office";
   if (ARCHIVES.has(mimeType)) return "archive";
   return "other";
 }

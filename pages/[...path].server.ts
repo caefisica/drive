@@ -13,7 +13,8 @@ export const loader = defineHandler(async (c) => {
   const request = routePage(raw, c.env);
   if (!request) return c.notFound();
 
-  const page = await loadPage(request, raw, c.req.header("cookie"), c.env);
+  const origin = new URL(c.req.url).origin;
+  const page = await loadPage(request, raw, origin, c.req.header("cookie"), c.env);
   if (page.type === "not-crawled") throw notCrawledError(c);
   if (page.type === "not-found") return c.notFound();
   return { page };
