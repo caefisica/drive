@@ -27,16 +27,16 @@ function run(...args: string[]) {
 }
 
 describe("set-password CLI", () => {
-  // The migration, the script and the read-back each start Wrangler, which takes seconds.
-  it("stores the password and prints where", { timeout: 120_000 }, async () => {
-    migrateLocalD1(persistDir);
+  // The migration, the script and the read-back each start workerd.
+  it("stores the password and prints where", { timeout: 60_000 }, async () => {
+    await migrateLocalD1(persistDir);
 
     const result = run("--drive", "0", "--password", "secret", "--persist-to", persistDir);
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("Folder:  0:root\nStored in the local database.\n");
 
-    const [row] = storedPasswords(persistDir);
+    const [row] = await storedPasswords(persistDir);
     expect(await verifyPassword("secret", row.hash)).toBe(true);
   });
 

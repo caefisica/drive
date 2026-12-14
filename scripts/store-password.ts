@@ -1,14 +1,8 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { CloudEnv } from "void";
 
 import { getDrive, parseDriveIdx } from "../src/config";
 import { hashPassword } from "../src/services/crypto";
-
-const projectRoot = fileURLToPath(new URL("..", import.meta.url));
+import { executeRemoteD1, withLocalD1 } from "./d1";
 
 export type StorePasswordOptions = {
   drives: string | undefined;
@@ -22,7 +16,7 @@ export type StorePasswordOptions = {
 
 export type StoredPassword = { driveIdx: number; folderId: string; location: string };
 
-export const USAGE =
+const USAGE =
   "Usage: bun scripts/set-password.ts --drive <index> --password <secret> [--folder-id <id>] [--persist-to <dir> | --remote]";
 
 const VALUE_FLAGS = ["--drive", "--password", "--folder-id", "--persist-to"];
@@ -107,70 +101,16 @@ export async function storePassword(options: StorePasswordOptions): Promise<Stor
   const folderId = options.folderId ?? drive.rootId;
   const salt = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
   const hash = await hashPassword(password, salt);
+  // parseDriveIdx admits only a non-negative integer, so it is safe inline.
   const sql =
-    `INSERT INTO folder_passwords (drive_idx, folder_id, hash) ` +
-    `VALUES (${driveIdx}, ${sqlText(folderId)}, ${sqlText(hash)}) ` +
+    `INSERT INTO folder_passwords (drive_idx, folder_id, hash) VALUES (${driveIdx}, ?1, ?2) ` +
     `ON CONFLICT (drive_idx, folder_id) DO UPDATE SET hash = excluded.hash`;
 
   if (options.remote) {
-    executeD1(["--remote"], sql, "inherit");
+    executeRemoteD1(sql, [folderId, hash]);
     return { driveIdx, folderId, location: "the production database" };
   }
 
-  executeD1(localTarget(options.persistTo), sql, "ignore");
+  await withLocalD1(options.persistTo, (db) => db.prepare(sql).bind(folderId, hash).run());
   return { driveIdx, folderId, location: "the local database" };
-}
-
-export function localTarget(persistTo: string | undefined): string[] {
-  return ["--local", "--persist-to", resolve(projectRoot, persistTo ?? ".void")];
-}
-
-function sqlText(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
-// Miniflare files a local database under a hash of its id, so the id must be the one in
-// void.lock.json that `vp dev` uses, or the row lands in a database nothing reads.
-function databaseId(): string {
-  const lock = JSON.parse(readFileSync(join(projectRoot, "void.lock.json"), "utf8")) as {
-    resolved?: { d1_databases?: Array<{ binding: string; database_id: string }> };
-  };
-  const id = lock.resolved?.d1_databases?.find((d1) => d1.binding === "DB")?.database_id;
-
-  if (!id) throw new Error("void.lock.json names no D1 database for the DB binding");
-  return id;
-}
-
-// Void keeps no Wrangler config in the project, so Wrangler gets one that names only the database.
-export function executeD1(
-  target: string[],
-  sql: string,
-  stdout: "inherit" | "ignore" | "pipe",
-): string {
-  const configDir = mkdtempSync(join(tmpdir(), "drive-d1-"));
-  const config = join(configDir, "wrangler.json");
-
-  writeFileSync(
-    config,
-    JSON.stringify({
-      name: "drive",
-      d1_databases: [{ binding: "DB", database_name: "drive-db", database_id: databaseId() }],
-    }),
-  );
-
-  try {
-    const wrangler = spawnSync(
-      join(projectRoot, "node_modules/.bin/wrangler"),
-      ["d1", "execute", "DB", ...target, "--config", config, "--yes", "--command", sql],
-      { cwd: projectRoot, encoding: "utf8", stdio: ["ignore", stdout, "inherit"] },
-    );
-
-    if (wrangler.status !== 0) {
-      throw new Error("wrangler could not run the statement on D1");
-    }
-
-    return wrangler.stdout ?? "";
-  } finally {
-    rmSync(configDir, { recursive: true, force: true });
-  }
 }

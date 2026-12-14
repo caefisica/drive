@@ -43,7 +43,7 @@ export default defineConfig({
           setupFiles: ["src/test-support/platform-setup.ts"],
           isolate: false,
           // Each worker boots one workerd and serves every file it is given. The unit project
-          // starts Wrangler too, so the two do not run at the same time.
+          // starts workerd too, so the two do not run at the same time.
           maxWorkers: 2,
           sequence: { groupOrder: 1 },
           // A D1 call through the proxy takes 70 to 140 ms, so the longest tests make a few hundred

@@ -70,7 +70,7 @@ async function checkPreview(): Promise<string[]> {
       detached: true,
       env: {
         ...process.env,
-        // Wrangler passes these to the Worker as secrets. env.ts requires them to boot.
+        // The Cloudflare Vite plugin passes these to the Worker as secrets. env.ts requires them to boot.
         CLOUDFLARE_INCLUDE_PROCESS_ENV: "true",
         DRIVES: "[]",
         STREAM_SECRET: "preview",
