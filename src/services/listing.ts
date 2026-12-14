@@ -117,6 +117,17 @@ function walk(driveIdx: number, configuredRoot: string, segments: string[]) {
 
 const itemColumns = ["id", "name", "mimeType", "size", "modifiedTime"] as const;
 
+// Numbers in names compare by value, so "2 Semestre" comes before "10 Semestre". SQLite has no
+// such collation; the sort is stable, so names the collator calls equal keep the query's order.
+const byName = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+
+function naturalOrder(rows: ItemRow[]): ItemRow[] {
+  const isFolder = (row: ItemRow) => row.mimeType === FOLDER_MIME;
+  return rows.sort(
+    (a, b) => Number(isFolder(b)) - Number(isFolder(a)) || byName.compare(a.name, b.name),
+  );
+}
+
 function toItem(row: ItemRow): Item {
   return {
     id: row.id,
@@ -206,7 +217,7 @@ export async function readPath(
     protectedIds: locked.map((row) => row.folderId),
     finalId: last?.target ?? rootId,
     item: last ? toItem(last as ItemRow) : null,
-    listing: children ? withUrlNames(children.map(toItem)) : null,
+    listing: children ? withUrlNames(naturalOrder(children as ItemRow[]).map(toItem)) : null,
   };
 }
 
