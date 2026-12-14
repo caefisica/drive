@@ -57,6 +57,19 @@ The viewer follows the file's MIME type.
 
 The player keeps each file's position in the browser's `localStorage` and starts
 there on the next visit. A position within 10 seconds of either end is not kept.
+It also keeps the chosen speed, from 0.75× to 2×, for every file.
+
+The player's keys work while focus is inside it:
+
+| Key         | Action                          |
+| ----------- | ------------------------------- |
+| Space, `k`  | Play or pause.                  |
+| `m`         | Mute.                           |
+| `f`         | Full screen (video).            |
+| `p`         | Picture in picture (video).     |
+| Left, Right | Back or forward 5 seconds.      |
+| `j`, `l`    | Back or forward 10 seconds.     |
+| `0` to `9`  | Jump to that tenth of the file. |
 
 Under the viewer, "Anterior" and "Siguiente" open the previous and next file of
 the same kind in the folder, in listing order, and the left and right arrow keys
