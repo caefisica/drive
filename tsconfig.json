@@ -11,6 +11,7 @@
     "pages/**/*.ts",
     "pages/**/*.vue",
     "routes/**/*.ts",
+    "middleware/**/*.ts",
     "crons/**/*.ts",
     "queues/**/*.ts",
     "db/**/*.ts",

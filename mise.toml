@@ -2,3 +2,8 @@
 bun = "1.4.4"
 node = "26.13.1"
 "npm:cf" = "1.0.0-beta.12"
+
+[tasks."check:browser"]
+# Placeholders for the secrets env.ts requires to boot, so a checkout without .env serves pages.
+env = { CLOUDFLARE_INCLUDE_PROCESS_ENV = "true", DRIVES = "[]", STREAM_SECRET = "check", UNLOCK_SECRET = "check" }
+run = "cap browser check --serve 'bun run dev --port {port} --strictPort' 'http://localhost:{port}/'"
