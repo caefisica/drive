@@ -121,14 +121,17 @@ export function chainKey(driveIdx: number, id: string): string {
   return `${driveIdx}:${id}`;
 }
 
-// A file whose chain does not reach the root, or whose root ID is unknown, links to the drive
-// itself. Each segment is the URL name the folder's listing gives the same file.
-export function chainUrl({ id, root }: DriveBase, chain: ChainRow[] | undefined) {
-  if (!chain || !root || chain.at(-1)?.parentId !== root) {
-    return urlPath(id, [], true);
-  }
+// The browse path of a file, or null when its chain does not reach the root or the root ID is
+// unknown. Each segment is the URL name the folder's listing gives the same file.
+export function chainPath({ id, root }: DriveBase, chain: ChainRow[] | undefined): string | null {
+  if (!chain || !root || chain.at(-1)?.parentId !== root) return null;
 
   const names = chain.map((row) => urlName(row.name, row.id, row.shared === 1)).reverse();
 
   return urlPath(id, names, chain[0].mimeType === FOLDER_MIME);
+}
+
+// Like `chainPath`, but a file without a path links to the drive itself.
+export function chainUrl(base: DriveBase, chain: ChainRow[] | undefined): string {
+  return chainPath(base, chain) ?? urlPath(base.id, [], true);
 }
