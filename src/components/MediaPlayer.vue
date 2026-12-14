@@ -448,14 +448,20 @@ const startLabel = computed(() => {
             >
               <div class="player-progress-mask">
                 <div class="player-buffered" :style="bufferedStyle" />
+                <div
+                  v-if="hover !== null && duration"
+                  class="player-hovered"
+                  :style="{ width: `${hover * 100}%` }"
+                />
                 <div class="player-played" :style="{ width: `${playedPct}%` }" />
               </div>
-              <template v-if="hover !== null && duration">
-                <div class="player-preview-line" :style="{ left: `${hover * 100}%` }" />
-                <div class="player-preview-time" :style="{ left: `${hover * 100}%` }">
-                  <b>{{ clock(hover * duration) }}</b> / {{ clock(duration) }}
-                </div>
-              </template>
+              <div
+                v-if="hover !== null && duration"
+                class="player-preview-time"
+                :style="{ left: `${hover * 100}%` }"
+              >
+                <b>{{ clock(hover * duration) }}</b> / {{ clock(duration) }}
+              </div>
             </div>
             <span class="player-time">−{{ clock(duration - time) }}</span>
           </div>
@@ -810,7 +816,7 @@ const startLabel = computed(() => {
   height: 3.5rem;
   border-radius: 9999px;
   background: var(--track);
-  cursor: crosshair;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
 }
@@ -846,7 +852,7 @@ const startLabel = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* The ::before widens the hit area; the track itself stays a hairline until pressed. */
+/* The ::before widens the hit area; the track itself stays a hairline until hovered or pressed. */
 .player-progress {
   position: relative;
   flex: 1;
@@ -854,7 +860,7 @@ const startLabel = computed(() => {
   height: 0.25rem;
   border-radius: 9999px;
   background: var(--track);
-  cursor: crosshair;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
   transition: height 250ms ease-out;
@@ -868,6 +874,12 @@ const startLabel = computed(() => {
 
 .player-progress[data-dragging] {
   height: 0.4375rem;
+}
+
+@media (hover: hover) {
+  .player-progress:hover {
+    height: 0.4375rem;
+  }
 }
 
 .player-progress:focus-visible {
@@ -884,9 +896,15 @@ const startLabel = computed(() => {
 }
 
 .player-buffered,
+.player-hovered,
 .player-played {
   position: absolute;
   inset-block: 0;
+}
+
+.player-hovered {
+  left: 0;
+  background: color-mix(in oklch, var(--fill) 35%, transparent);
 }
 
 .player-buffered {
@@ -898,19 +916,9 @@ const startLabel = computed(() => {
   background: var(--fill);
 }
 
-.player-preview-line,
 .player-preview-time {
   position: absolute;
   pointer-events: none;
-}
-
-.player-preview-line {
-  inset-block: -1rem;
-  width: 1px;
-  background: color-mix(in oklch, var(--fill) 50%, transparent);
-}
-
-.player-preview-time {
   top: -2.75rem;
   color: color-mix(in oklch, var(--fill) 60%, transparent);
   font-size: 0.75rem;
@@ -926,12 +934,6 @@ const startLabel = computed(() => {
 .player-preview-time b {
   color: var(--fill);
   font-weight: 500;
-}
-
-@container player (width <= 40rem) {
-  .player-preview-line {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
