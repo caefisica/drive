@@ -109,14 +109,14 @@ afterEach(() => {
 
 describe("rows billed per request", () => {
   it("a folder page reads its path and its listing", async () => {
-    const rows = await rowsReadBy(() => readPath(0, ["Folder 42"], env, { list: true }));
+    const rows = await rowsReadBy(() => readPath(0, ["Folder 42"], env, { list: "folder" }));
 
     expect(rows).toBeLessThan(BUDGET);
   });
 
-  it("a file page reads its path", async () => {
+  it("a file page reads its path and its folder's listing", async () => {
     const rows = await rowsReadBy(() =>
-      readPath(0, ["Folder 42", "notes 42 7.pdf"], env, { list: false }),
+      readPath(0, ["Folder 42", "notes 42 7.pdf"], env, { list: "parent" }),
     );
 
     expect(rows).toBeLessThan(BUDGET);

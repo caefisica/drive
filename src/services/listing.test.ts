@@ -28,7 +28,7 @@ async function crawlAll() {
   }
 }
 
-const read = (...segments: string[]) => readPath(0, segments, env, { list: true });
+const read = (...segments: string[]) => readPath(0, segments, env, { list: "folder" });
 
 const listing = async (...segments: string[]) => {
   const result = await read(...segments);
@@ -74,7 +74,7 @@ describe("readPath before the crawl", () => {
   });
 
   it("answers not found for a drive that is not configured", async () => {
-    expect(await readPath(3, [], env, { list: true })).toEqual({ status: "not-found" });
+    expect(await readPath(3, [], env, { list: "folder" })).toEqual({ status: "not-found" });
   });
 
   it("starts a My Drive at its real root, and waits while that root is not stored", async () => {
@@ -91,10 +91,10 @@ describe("readPath before the crawl", () => {
       mimeType: "text/plain",
     });
 
-    expect(await readPath(0, [], myDrive, { list: true })).toEqual({ status: "not-crawled" });
+    expect(await readPath(0, [], myDrive, { list: "folder" })).toEqual({ status: "not-crawled" });
 
     await all(myDrive.DB, db.updateTable("syncState").set({ rootId: ROOT }));
-    expect(await readPath(0, ["a.txt"], myDrive, { list: false })).toMatchObject({
+    expect(await readPath(0, ["a.txt"], myDrive, { list: "none" })).toMatchObject({
       ids: ["root", "a"],
       finalId: "a",
     });
@@ -200,7 +200,16 @@ describe("readPath listing", () => {
     fake.put(file("a", "a.txt", ROOT));
     await crawlAll();
 
-    expect(await readPath(0, [], env, { list: false })).toMatchObject({ listing: null });
+    expect(await readPath(0, [], env, { list: "none" })).toMatchObject({ listing: null });
+  });
+
+  it("lists the folder that holds a file, when the caller asks for its parent", async () => {
+    fake.put(folder("D", "Docs", ROOT), file("a", "a.txt", "D"), file("b", "b.txt", "D"));
+    await crawlAll();
+
+    const result = await readPath(0, ["Docs", "b.txt"], env, { list: "parent" });
+    expect(result).toMatchObject({ status: "found", finalId: "b" });
+    expect(result.status === "found" && result.listing?.map((f) => f.id)).toEqual(["a", "b"]);
   });
 
   it("reads a drive from the index alone", async () => {
@@ -331,7 +340,7 @@ describe("readPath resolution", () => {
     });
     await crawlAll();
 
-    expect(await readPath(0, ["Docs", "Sub", "notes.md"], env, { list: false })).toEqual({
+    expect(await readPath(0, ["Docs", "Sub", "notes.md"], env, { list: "none" })).toEqual({
       status: "found",
       ids: [ROOT, "D", "S", "N"],
       finalId: "N",
