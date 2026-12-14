@@ -15,6 +15,12 @@ another site survives a rename or a move. It redirects to Google's page for the
 file when the index lacks the file or a [locked folder](folder-passwords.md) the
 visitor has not opened holds it.
 
+`/embed/<Drive file ID>` is a page for another site's `<iframe>`. It holds only
+the player of a video or audio file, filling the frame, with the file's name as
+a link to its page. `?autoplay=1` starts it when the browser allows. A file the
+index cannot play there (missing, in a locked folder, or not video or audio)
+redirects to Google's player, `drive.google.com/file/d/<id>/preview`.
+
 ## Listings
 
 A folder page lists the folder's files from the [index](sync.md) in D1: folders

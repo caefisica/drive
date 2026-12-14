@@ -4,12 +4,14 @@ import type { CloudEnv } from "void";
 
 import { all, db } from "#src/db";
 import { signUnlockCookie } from "#src/services/crypto";
+import type { EmbedPage } from "#src/services/embed";
 import type { SearchHit } from "#src/services/search";
 import { bindings } from "#src/test-support/platform";
 import { clearTables, insertRows } from "#src/test-support/tables";
 
 let d1: D1Database;
 let app: Hono<CloudEnv>;
+let embedApp: Hono<CloudEnv>;
 
 const UNLOCK_SECRET = "test-unlock-secret";
 
@@ -78,6 +80,12 @@ beforeAll(async () => {
   app = new Hono<CloudEnv>()
     .get("/", async (c) => (await GET(c)) as Response)
     .get("/id/:fileId", async (c) => (await id.GET(c)) as Response);
+
+  const embed = await import("../../pages/embed/[fileId].server");
+  embedApp = new Hono<CloudEnv>().get("/embed/:fileId", async (c) => {
+    const result = await embed.loader(c);
+    return result instanceof Response ? result : c.json(result as object);
+  });
 });
 
 beforeEach(async () => {
@@ -434,6 +442,57 @@ describe("GET /id/:fileId", () => {
   it("refuses a value that is not a Drive ID", async () => {
     const env = { DB: d1, DRIVES: JSON.stringify([drive]), UNLOCK_SECRET };
     const response = await app.request("/id/a.b", {}, env);
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("GET /embed/:fileId", () => {
+  beforeEach(seedTree);
+
+  const env = () => ({
+    DB: d1,
+    DRIVES: JSON.stringify([drive, { ...drive, name: "e" }]),
+    STREAM_SECRET: "test-stream-secret",
+    UNLOCK_SECRET,
+  });
+
+  it("plays video and audio the index can open, and hands the rest to Google's player", async () => {
+    await insertRows(d1, "driveItems", [
+      { id: "talk", driveIdx: 0, parentId: "root", name: "talk.mp4", mimeType: "video/mp4" },
+      { id: "song", driveIdx: 0, parentId: "root", name: "song.mp3", mimeType: "audio/mpeg" },
+      { id: "locked", driveIdx: 0, parentId: "deep", name: "l.mp4", mimeType: "video/mp4" },
+    ]);
+    await lock(0, "deep");
+
+    const played = [
+      ["a video", "talk", "video", "/0/talk.mp4"],
+      ["an audio file", "song", "audio", "/0/song.mp3"],
+    ];
+    for (const [label, id, kind, pageUrl] of played) {
+      const response = await embedApp.request(`/embed/${id}?autoplay=1`, {}, env());
+      expect(response.status, label).toBe(200);
+      const props = await response.json<{ embed: EmbedPage; autoplay: boolean }>();
+      expect(props.embed, label).toMatchObject({ file: { id, kind }, pageUrl });
+      expect(props.embed.streamUrl, label).toMatch(new RegExp(`^/api/stream/${id}\\?d=0&t=.+`));
+      expect(props.autoplay, label).toBe(true);
+    }
+
+    const handedOff = [
+      ["a file that is not media", "pub"],
+      ["a file not in the index", "missing"],
+      ["a video in a locked folder", "locked"],
+    ];
+    for (const [label, id] of handedOff) {
+      const response = await embedApp.request(`/embed/${id}`, {}, env());
+      expect(response.status, label).toBe(302);
+      expect(response.headers.get("location"), label).toBe(
+        `https://drive.google.com/file/d/${id}/preview`,
+      );
+    }
+  });
+
+  it("answers 404 for a value that is not a Drive ID", async () => {
+    const response = await embedApp.request("/embed/a.b", {}, env());
     expect(response.status).toBe(404);
   });
 });

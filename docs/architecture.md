@@ -19,44 +19,45 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 
 ## Code map
 
-| Path                                  | Responsibility                                                                                                                                              |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                             |
-| `src/config.ts`                       | Parses and checks `DRIVES` into `DriveConfig`: each drive's id, which keys its rows and URLs.                                                               |
-| `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the My Drive root ID, changes, file bytes and Workspace exports. The token's [KV key](#kv-keys). |
-| `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                          |
-| `src/kind-display.ts`                 | The one table of each kind's icon and label, used by listings, file pages and search.                                                                       |
-| `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                       |
-| `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order. |
-| `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                         |
-| `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, with every segment named by ID.                                                               |
-| `src/services/search.ts`              | Name search through `drive_items_fts`, minus the contents of folders the visitor has not unlocked. [Search](#search) covers it.                             |
-| `src/services/page.ts`                | Parses a browse URL and builds the view model of its page: the password gate, a folder listing or a file with its stream URL and preview.                   |
-| `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                |
-| `src/services/media-stream.ts`        | Serves a file's bytes for `/api/stream`: an MP4 with `moov` at the end as its faststart view, anything else as Drive stores it.                             |
-| `src/services/media-layout.ts`        | Reads an MP4's top-level boxes, patches the chunk offsets in `moov`, and maps a byte range of the faststart view to ranges of the stored file.              |
-| `src/services/media-layouts.ts`       | Stores each MP4's layout in `drive_items.media_layout`: the probe of one file, and the layouts pass that probes a drive's pending files ahead of views.     |
-| `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
-| `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
-| `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
-| `src/services/drive-sync.ts`          | `syncDrive`: runs the change feed, or claims a crawl and queues its next message.                                                                           |
-| `src/services/sync-feed.ts`           | The change feed: applies Google's changes from the stored page token.                                                                                       |
-| `src/services/sync-crawl.ts`          | The crawl's start and steps, and its end, which deletes unreachable rows and replays the feed.                                                              |
-| `src/services/sync-subtree.ts`        | Lists the contents of folders the feed brought in, one level a step.                                                                                        |
-| `src/services/sync-rows.ts`           | The statements the writers share: the guarded upsert of `drive_items` rows and the deletes of unlisted rows and subtrees.                                   |
-| `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                    |
-| `pages/index.*`, `pages/[...path].*`  | `/` loads the first drive's root. Every `/<id>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.                |
-| `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
-| `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
-| `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
-| `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file. `as=pdf` serves a PDF inline for the viewer.                                                         |
-| `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
-| `routes/id/[fileId].ts`               | Redirects a Drive ID to the path `fileLink` reads from the file's chain, or to Google.                                                                      |
-| `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
-| `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
-| `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule, then queues a layouts pass for a drive with MP4s that have no layout.                                      |
-| `queues/crawl.ts`                     | Full crawl of a drive (a start, then steps of up to 20 folders, each queuing the next), the feed's subtree steps and the layouts pass.                      |
-| `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                  |
+| Path                                  | Responsibility                                                                                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env.ts`, `src/bindings.d.ts`         | The four environment variables and their types.                                                                                                              |
+| `src/config.ts`                       | Parses and checks `DRIVES` into `DriveConfig`: each drive's id, which keys its rows and URLs.                                                                |
+| `src/integrations/google-drive.ts`    | Every Google API call: tokens, the crawl's folder listing, the My Drive root ID, changes, file bytes and Workspace exports. The token's [KV key](#kv-keys).  |
+| `src/file-kind.ts`                    | Maps a mime type to the kind a page shows: its viewer or its icon.                                                                                           |
+| `src/kind-display.ts`                 | The one table of each kind's icon and label, used by listings, file pages and search.                                                                        |
+| `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                        |
+| `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order.  |
+| `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                          |
+| `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, with every segment named by ID.                                                                |
+| `src/services/search.ts`              | Name search through `drive_items_fts`, minus the contents of folders the visitor has not unlocked. [Search](#search) covers it.                              |
+| `src/services/page.ts`                | Parses a browse URL and builds the view model of its page: the password gate, a folder listing or a file with its stream URL and preview.                    |
+| `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                 |
+| `src/services/media-stream.ts`        | Serves a file's bytes for `/api/stream`: an MP4 with `moov` at the end as its faststart view, anything else as Drive stores it.                              |
+| `src/services/media-layout.ts`        | Reads an MP4's top-level boxes, patches the chunk offsets in `moov`, and maps a byte range of the faststart view to ranges of the stored file.               |
+| `src/services/media-layouts.ts`       | Stores each MP4's layout in `drive_items.media_layout`: the probe of one file, and the layouts pass that probes a drive's pending files ahead of views.      |
+| `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                             |
+| `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                          |
+| `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                  |
+| `src/services/drive-sync.ts`          | `syncDrive`: runs the change feed, or claims a crawl and queues its next message.                                                                            |
+| `src/services/sync-feed.ts`           | The change feed: applies Google's changes from the stored page token.                                                                                        |
+| `src/services/sync-crawl.ts`          | The crawl's start and steps, and its end, which deletes unreachable rows and replays the feed.                                                               |
+| `src/services/sync-subtree.ts`        | Lists the contents of folders the feed brought in, one level a step.                                                                                         |
+| `src/services/sync-rows.ts`           | The statements the writers share: the guarded upsert of `drive_items` rows and the deletes of unlisted rows and subtrees.                                    |
+| `db/schema.ts`, `db/migrations/`      | The D1 schema and its migrations. Void generates the migrations from the drizzle schema.                                                                     |
+| `pages/index.*`, `pages/[...path].*`  | `/` loads the first drive's root. Every `/<id>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.                 |
+| `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                         |
+| `pages/embed/[fileId].*`              | The `/embed/<id>` player for another site's frame, with no layout. `loadEmbed` in `src/services/embed.ts` finds the file with `findFile`, or sends Google's. |
+| `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                    |
+| `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                              |
+| `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file. `as=pdf` serves a PDF inline for the viewer.                                                          |
+| `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                                |
+| `routes/id/[fileId].ts`               | Redirects a Drive ID to the path `fileLink` reads from the file's chain, or to Google. `src/services/file-link.ts` holds the lookup.                         |
+| `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                 |
+| `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                   |
+| `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule, then queues a layouts pass for a drive with MP4s that have no layout.                                       |
+| `queues/crawl.ts`                     | Full crawl of a drive (a start, then steps of up to 20 folders, each queuing the next), the feed's subtree steps and the layouts pass.                       |
+| `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                   |
 
 ## Viewing a path
 
