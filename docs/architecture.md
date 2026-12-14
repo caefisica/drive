@@ -62,13 +62,14 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 `src/services/page.ts`, which splits it into a drive id and folder names. Then
 `loadPage` calls `readPath` with the drive's id. One D1 batch reads the drive's
 crawl state, walks the names to Drive IDs with a recursive query, finds which
-folders on the walk hold a row in `folder_passwords`, and, for a URL that ends
-in `/`, lists the folder. The page answers 503 until the drive's first crawl
-ends, whatever the depth of the path. If a folder on the walk holds a password
-and the `drive_unlock` cookie does not cover it, the page shows the password
-form. Otherwise it shows the listing, or takes a file's metadata from its index
-row and signs a stream token. A page makes one D1 round trip, writes nothing,
-and never asks Google for a listing.
+folders on the walk hold a row in `folder_passwords`, and lists a folder: the
+one a URL that ends in `/` names, or else the one that holds the file. The page
+answers 503 until the drive's first crawl ends, whatever the depth of the path.
+If a folder on the walk holds a password and the `drive_unlock` cookie does not
+cover it, the page shows the password form. Otherwise it shows the listing, or
+takes a file's metadata from its index row, signs a stream token, and picks the
+previous and next file of its kind from its folder's listing. A page makes one
+D1 round trip, writes nothing, and never asks Google for a listing.
 
 Pages and search read D1 through `reader`, a session that lets D1 answer from
 the nearest read replica. Such a read may trail the primary by a moment. The
