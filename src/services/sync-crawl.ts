@@ -8,18 +8,23 @@ import {
   listChildren,
   resolveFolderId,
   FOLDER_MIME,
-  type DriveFile,
 } from "#src/integrations/google-drive";
 
 import { runIncrementalSync } from "./sync-feed";
-import { itemRow, jsonRows, stateStill, upsertItems, type Guard } from "./sync-rows";
+import {
+  deleteUnlisted,
+  FOLDERS_PER_STEP,
+  itemRow,
+  jsonRows,
+  stateStill,
+  upsertItems,
+  type Guard,
+} from "./sync-rows";
+import type { SubtreeStep } from "./sync-subtree";
 
-export type CrawlMessage = { type: "start"; driveIdx: number } | CrawlStep;
+export type CrawlMessage = { type: "start"; driveIdx: number } | CrawlStep | SubtreeStep;
 
 export type CrawlStep = { type: "step"; driveIdx: number; epoch: number };
-
-// The folders one crawl step lists with a single Drive query.
-const FOLDERS_PER_STEP = 20;
 
 // Starts a crawl at the root. It takes the change token first, so the replay at the end covers
 // every change made while the crawl ran. Pages keep serving the previous crawl's rows meanwhile.
@@ -132,22 +137,6 @@ export async function crawlStep(
   ]);
 
   return { type: "step", driveIdx, epoch };
-}
-
-// Deletes the children of the listed folders that the listing no longer holds: they were deleted,
-// trashed or moved out of the drive's tree. A child moved within the tree is written again where
-// it was listed.
-function deleteUnlisted(driveIdx: number, folderIds: string[], files: DriveFile[], guard: Guard) {
-  return db
-    .deleteFrom("driveItems")
-    .where("driveIdx", "=", driveIdx)
-    .where("parentId", "in", folderIds)
-    .where(
-      "id",
-      "not in",
-      db.selectFrom(jsonRows(files.map((f) => f.id))).select(sql<string>`j.value`.as("id")),
-    )
-    .where(guard);
 }
 
 // Ends the crawl once no folder is pending: deletes what the root no longer reaches, marks the

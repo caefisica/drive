@@ -28,13 +28,15 @@ an error page that asks the visitor to come back in a few minutes
 
 [queues/crawl.ts](../queues/crawl.ts) consumes the `crawl` queue one message at
 a time and retries a failed message 3 times. A crawl is a chain of messages for
-one drive: one `start`, then one `step` at a time. Each message queues the next
-before it is acknowledged. A message of any other shape is acknowledged and
-dropped.
+one drive: one `start`, then one `step` at a time. The feed queues `subtree`
+messages for folders it brings in (see [Incremental sync](#incremental-sync)).
+Each message queues the next before it is acknowledged. A message of any other
+shape is acknowledged and dropped.
 
 ```json
 { "type": "start", "driveIdx": 0 }
 { "type": "step", "driveIdx": 0, "epoch": 1 }
+{ "type": "subtree", "driveIdx": 0, "folderIds": ["1AbC…"] }
 ```
 
 - `start` looks up the drive's root, so a My Drive configured as `root` starts
@@ -73,17 +75,28 @@ changes made meanwhile show when the crawl ends.
 `syncDrive(driveIdx, env)` is what the cron job and the webhook call. When the
 drive has a stored token and no crawl runs, it runs `runIncrementalSync`, which
 reads Drive's change feed from that token page by page. For each change it
-deletes the row of a removed or trashed file, and inserts or updates the row of
-any other file with its name and parent as Drive reports them. Unless the drive
-is a shared drive, the feed covers the whole Google account, so a file is stored
-only when its parent is the drive's root, a folder the index holds, or a folder
-the same page brings in. Any other file is deleted from the index, which also
-drops a file moved out of the drive. A file whose folder arrives only in a later
-page stays out until the next crawl. A renamed or moved folder is one row
-change, and the URLs below it follow. Each page is one D1 batch that writes the
-changes and moves the token to the next page. After the last page it sets the
-status to `idle`. On an error it sets the status to `error` and rethrows, and
-the next tick resumes from the last stored token.
+deletes the row of a removed or trashed file and every row stored under it, and
+inserts or updates the row of any other file with its name and parent as Drive
+reports them. Unless the drive is a shared drive, the feed covers the whole
+Google account, so a file is stored only when its parent is the drive's root, a
+folder the index holds, or a folder the same page brings in. Any other file is
+deleted from the index with its subtree, which also drops a folder moved out of
+the drive. A file whose folder arrives only in a later page stays out until the
+next crawl. A renamed or moved folder is one row change, and the URLs below it
+follow. Each page is one D1 batch that writes the changes and moves the token to
+the next page. After the last page it sets the status to `idle`. On an error it
+sets the status to `error` and rethrows, and the next tick resumes from the last
+stored token.
+
+The feed names a folder moved into the drive, but none of the files already
+inside it. After a page is written, the feed queues one `subtree` message per 20
+folders the page stored that the index did not hold before
+([sync-subtree.ts](../src/services/sync-subtree.ts)). A `subtree` step lists
+those folders with one Drive query, writes their children, and queues `subtree`
+messages for the subfolders it found, so the folder fills one level a step. A
+step writes nothing while a crawl runs, since the crawl lists the same folders,
+nor for a folder that left the index before the step ran. When the send fails,
+the feed drops the change token, and the next tick crawls the whole drive.
 
 ### Cron
 

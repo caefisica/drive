@@ -14,6 +14,7 @@ import { clearTables, insertRows, rowsOf } from "#src/test-support/tables";
 import { syncDrive } from "./drive-sync";
 import { crawlStep, startCrawl } from "./sync-crawl";
 import { runIncrementalSync } from "./sync-feed";
+import { subtreeStep, type SubtreeStep } from "./sync-subtree";
 
 vi.mock("#src/integrations/google-drive", async (importOriginal) => ({
   ...(await importOriginal<typeof GoogleDrive>()),
@@ -24,9 +25,10 @@ vi.mock("#src/integrations/google-drive", async (importOriginal) => ({
 }));
 
 const sendCrawl = vi.hoisted(() => vi.fn());
+const sendCrawlBatch = vi.hoisted(() => vi.fn());
 
 vi.mock("void/queues", () => ({
-  queues: { crawl: { send: sendCrawl } },
+  queues: { crawl: { send: sendCrawl, sendBatch: sendCrawlBatch } },
 }));
 
 type Env = Parameters<typeof runIncrementalSync>[1];
@@ -98,6 +100,7 @@ beforeEach(async () => {
   tree = {};
   serveTree();
   sendCrawl.mockReset();
+  sendCrawlBatch.mockReset();
   vi.mocked(fetchChanges).mockReset();
   vi.mocked(fetchChanges).mockResolvedValue(page([], { newStartPageToken: "next" }));
   vi.mocked(getStartPageToken).mockResolvedValue("t0");
@@ -277,6 +280,108 @@ describe("runIncrementalSync", () => {
     await runIncrementalSync(0, env);
 
     expect(fetchChanges).not.toHaveBeenCalled();
+  });
+});
+
+describe("a folder moved in or out", () => {
+  const folderChange = (id: string, parent: string): DriveChange => ({
+    fileId: id,
+    removed: false,
+    file: { id, name: id, mimeType: FOLDER, parents: [parent] },
+  });
+
+  // Runs the subtree steps the feed queued, and the steps they queue, as the queue does.
+  async function drainSubtrees() {
+    const queued = (): SubtreeStep[] =>
+      sendCrawlBatch.mock.calls.flatMap(([messages]) =>
+        (messages as { body: SubtreeStep }[]).map((message) => message.body),
+      );
+    let run = 0;
+
+    while (run < queued().length) {
+      for (const step of await subtreeStep(queued()[run]!, env)) {
+        sendCrawlBatch([{ body: step }]);
+      }
+      run += 1;
+    }
+  }
+
+  it("lists the contents of a folder moved in, down to its leaves", async () => {
+    await insertRows(env.DB, "driveItems", {
+      id: "known",
+      driveIdx: 0,
+      parentId: "root",
+      name: "known",
+      mimeType: FOLDER,
+    });
+    tree = {
+      moved: [listed("a", "a.txt"), listed("sub", "sub", FOLDER)],
+      sub: [listed("b", "b.txt")],
+      known: [listed("stale", "stale.txt")],
+    };
+    vi.mocked(fetchChanges).mockResolvedValueOnce(
+      page([folderChange("moved", "root"), folderChange("known", "root")], {
+        newStartPageToken: "next",
+      }),
+    );
+
+    await runIncrementalSync(0, env);
+    await drainSubtrees();
+
+    // "known" was already indexed: a rename or edit of it lists nothing.
+    expect(await idsOf()).toEqual(["a", "b", "known", "moved", "sub"]);
+    expect(await rowsOf(env.DB, "driveItems")).toContainEqual(
+      expect.objectContaining({ id: "b", parentId: "sub" }),
+    );
+  });
+
+  it("writes nothing for a folder that left the drive before its step ran, or while a crawl runs", async () => {
+    tree = { moved: [listed("a", "a.txt")] };
+    vi.mocked(fetchChanges).mockResolvedValueOnce(
+      page([folderChange("moved", "root")], { newStartPageToken: "next" }),
+    );
+    await runIncrementalSync(0, env);
+    const [[[{ body: step }]]] = sendCrawlBatch.mock.calls as [[{ body: SubtreeStep }[]]];
+
+    await all(env.DB, db.updateTable("syncState").set({ status: "crawling" }));
+    expect(await subtreeStep(step, env)).toEqual([]);
+
+    await all(env.DB, db.updateTable("syncState").set({ status: "idle" }));
+    await all(env.DB, db.deleteFrom("driveItems").where("id", "=", "moved"));
+    expect(await subtreeStep(step, env)).toEqual([]);
+
+    expect(await idsOf()).toEqual([]);
+  });
+
+  it("drops the whole subtree of a folder moved out, and keeps a file moved out of it first", async () => {
+    await insertRows(env.DB, "driveItems", [
+      { id: "out", driveIdx: 0, parentId: "root", name: "out", mimeType: FOLDER },
+      { id: "sub", driveIdx: 0, parentId: "out", name: "sub", mimeType: FOLDER },
+      { id: "deep", driveIdx: 0, parentId: "sub", name: "deep.txt", mimeType: "text/plain" },
+      { id: "kept", driveIdx: 0, parentId: "out", name: "kept.txt", mimeType: "text/plain" },
+    ]);
+    vi.mocked(fetchChanges).mockResolvedValueOnce(
+      page([folderChange("out", "elsewhere"), change("kept", "kept.txt", "root")], {
+        newStartPageToken: "next",
+      }),
+    );
+
+    await runIncrementalSync(0, env);
+
+    expect(await idsOf()).toEqual(["kept"]);
+  });
+
+  it("drops the change token when the subtree send fails, so the next sync crawls", async () => {
+    sendCrawlBatch.mockRejectedValueOnce(new Error("queue down"));
+    vi.mocked(fetchChanges).mockResolvedValueOnce(
+      page([folderChange("moved", "root")], { newStartPageToken: "next" }),
+    );
+
+    await expect(runIncrementalSync(0, env)).rejects.toThrow("queue down");
+
+    expect(await stateOf()).toMatchObject({ pageToken: null, status: "error" });
+    await syncDrive(0, env);
+    expect(sendCrawl).toHaveBeenCalledExactlyOnceWith({ type: "start", driveIdx: 0 });
   });
 });
 
