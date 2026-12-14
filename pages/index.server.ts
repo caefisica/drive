@@ -12,7 +12,8 @@ export const loader = defineHandler(async (c) => {
   if (!first) return { page: null };
 
   const request = { driveIdx: first.id, segments: [], isDirectory: true };
-  const page = await loadPage(request, "/", c.req.header("cookie"), c.env);
+  const origin = new URL(c.req.url).origin;
+  const page = await loadPage(request, "/", origin, c.req.header("cookie"), c.env);
   if (page.type === "not-crawled") throw notCrawledError(c);
   if (page.type === "not-found") return c.notFound();
   return { page };

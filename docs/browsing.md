@@ -51,6 +51,7 @@ The viewer follows the file's MIME type.
 | `text/markdown`, `text/x-markdown`                    | Rendered Markdown. Raw HTML inside it is escaped.                         |
 | other `text/*`, `application/json`, `application/xml` | Highlighted code. The language comes from the file extension.             |
 | Google Docs, Sheets, Slides                           | The PDF viewer on a PDF export, and a `.docx`, `.xlsx` or `.pptx` button. |
+| Word, PowerPoint, Excel                               | Microsoft's Office viewer, up to 10 MB (5 MB for Excel), else a note.     |
 | Google Drawings                                       | A `.svg` export button.                                                   |
 | anything else                                         | The file name and a download button.                                      |
 
