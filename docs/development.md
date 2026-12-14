@@ -14,15 +14,16 @@ migrations to a local database and serves on the port it prints.
 
 ## Layout
 
-| Path       | Holds                                                               |
-| ---------- | ------------------------------------------------------------------- |
-| `pages/`   | Vue pages with a `.server.ts` loader each.                          |
-| `routes/`  | HTTP handlers under `/api`.                                         |
-| `crons/`   | Scheduled jobs.                                                     |
-| `queues/`  | Queue consumers.                                                    |
-| `src/`     | Config parsing, the Drive client, sync, crypto, and Vue components. |
-| `db/`      | Drizzle schema and SQL migrations.                                  |
-| `scripts/` | Operator scripts run with Bun.                                      |
+| Path          | Holds                                                               |
+| ------------- | ------------------------------------------------------------------- |
+| `pages/`      | Vue pages with a `.server.ts` loader each.                          |
+| `routes/`     | HTTP handlers under `/api`.                                         |
+| `middleware/` | Request middleware that runs before every page and route.           |
+| `crons/`      | Scheduled jobs.                                                     |
+| `queues/`     | Queue consumers.                                                    |
+| `src/`        | Config parsing, the Drive client, sync, crypto, and Vue components. |
+| `db/`         | Drizzle schema and SQL migrations.                                  |
+| `scripts/`    | Operator scripts run with Bun.                                      |
 
 [Architecture](architecture.md) describes how they fit together.
 
@@ -42,6 +43,12 @@ step. Run `bun run build` before `typecheck` or `test` alone.
 `vp preview` on port 8790 and fails when the home page or a file it links under
 `/assets/` answers other than 200 or comes without immutable caching.
 `bun run smoke URL` checks a deployed app instead.
+
+`mise run check:browser` starts `bun run dev` and loads the home page in Chrome
+with `cap browser check`. It fails on a failed request, a console error, an
+uncaught exception, horizontal scroll at 390 px or an axe violation. The task
+sets placeholder secrets, so it needs no `.env`. A failed module request there
+usually means the client did not hydrate.
 
 The pre-commit hook runs `vp staged`, which runs `vp check --fix` on staged
 files ([vite.config.ts](../vite.config.ts)).

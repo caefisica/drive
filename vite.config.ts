@@ -4,7 +4,7 @@ import { configDefaults } from "vite-plus/test/config";
 import { voidPlugin } from "void";
 import UnoCSS from "unocss/vite";
 
-// Vitest 5 cannot start with @cloudflare/vite-plugin. Wrangler provides D1 and
+// Vitest 5 cannot start with @cloudflare/vite-plugin. Miniflare provides D1 and
 // KV to the tests.
 const plugins = () =>
   process.env["VITEST"] ? [UnoCSS(), ...voidVue()] : [voidPlugin(), UnoCSS(), ...voidVue()];
