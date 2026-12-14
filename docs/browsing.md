@@ -10,6 +10,11 @@ folder on the way down, such as `/0/docs/`. A URL that ends in `/` is a folder.
 Any other URL is a file. `/` shows the first drive's root folder. `/api/search`
 is [search](#search).
 
+`/id/<Drive file ID>` redirects to the file's current URL, so a link from
+another site survives a rename or a move. It redirects to Google's page for the
+file when the index lacks the file or a [locked folder](folder-passwords.md) the
+visitor has not opened holds it.
+
 ## Listings
 
 A folder page lists the folder's files from the [index](sync.md) in D1: folders

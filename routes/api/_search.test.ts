@@ -74,7 +74,10 @@ async function lock(driveIdx: number, folderId: string) {
 beforeAll(async () => {
   d1 = bindings().DB;
   const { GET } = await import("./search");
-  app = new Hono<CloudEnv>().get("/", async (c) => (await GET(c)) as Response);
+  const id = await import("../id/[fileId]");
+  app = new Hono<CloudEnv>()
+    .get("/", async (c) => (await GET(c)) as Response)
+    .get("/id/:fileId", async (c) => (await id.GET(c)) as Response);
 });
 
 beforeEach(async () => {
@@ -382,5 +385,55 @@ describe("GET /api/search", () => {
 
       expect(await names("tree-")).toEqual(["tree-other-drive.txt"]);
     });
+  });
+});
+
+describe("GET /id/:fileId", () => {
+  beforeEach(seedTree);
+
+  const google = (id: string) => `https://drive.google.com/open?id=${id}`;
+
+  async function link(id: string, unlocked?: string[]) {
+    const headers: Record<string, string> = {};
+    if (unlocked) {
+      const cookie = await signUnlockCookie(
+        unlocked.map((f) => ({ d: 0, f })),
+        UNLOCK_SECRET,
+      );
+      headers.cookie = `drive_unlock=${encodeURIComponent(cookie)}`;
+    }
+    const env = { DB: d1, DRIVES: JSON.stringify([drive, { ...drive, name: "e" }]), UNLOCK_SECRET };
+    const response = await app.request(`/id/${id}`, { headers }, env);
+    expect(response.status, id).toBe(302);
+    return response.headers.get("location");
+  }
+
+  it("redirects a Drive ID to the file's browse path, else to Google", async () => {
+    await insertRows(d1, "driveItems", {
+      id: "orphan",
+      driveIdx: 0,
+      parentId: "unindexed",
+      name: "tree-orphan.txt",
+      mimeType: "text/plain",
+    });
+    await lock(0, "deep");
+
+    const cases = [
+      ["a file", "pub", "/0/tree-public.txt"],
+      ["a folder", "vault", "/0/tree-vault/"],
+      ["a file whose folder ID only another drive holds", "other", google("other")],
+      ["a file not in the index", "missing", google("missing")],
+      ["a file whose folders are not indexed", "orphan", google("orphan")],
+      ["a file in a locked folder", "deepest", google("deepest")],
+    ];
+    for (const [label, id, expected] of cases) expect(await link(id), label).toBe(expected);
+
+    expect(await link("deepest", ["deep"])).toBe("/0/tree-vault/tree-deep/tree-deepest.txt");
+  });
+
+  it("refuses a value that is not a Drive ID", async () => {
+    const env = { DB: d1, DRIVES: JSON.stringify([drive]), UNLOCK_SECRET };
+    const response = await app.request("/id/a.b", {}, env);
+    expect(response.status).toBe(404);
   });
 });
