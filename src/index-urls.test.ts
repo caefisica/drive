@@ -242,7 +242,7 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
   };
 
   const resolve = async (segments: string[]) => {
-    const read = await readPath(0, segments, env as never, { list: false });
+    const read = await readPath(0, segments, env as never, { list: "none" });
     return read.status === "found" ? read : null;
   };
 

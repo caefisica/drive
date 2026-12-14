@@ -40,7 +40,7 @@ export type PathRead =
       finalId: string;
       // The last segment's file, null for the root.
       item: Item | null;
-      // The children of `finalId`, when the caller asked for them.
+      // The folder the caller asked to list: `finalId`, or the folder that holds it.
       listing: ListedFile[] | null;
     };
 
@@ -144,12 +144,12 @@ function toItem(row: ItemRow): Item {
 // stored.
 //
 // The whole folder is listed because a name is shared only in relation to every other file of the
-// folder.
+// folder. A file page lists its parent, which gives the file's neighbours their URL names.
 export async function readPath(
   driveIdx: number,
   segments: string[],
   env: CloudEnv["Bindings"],
-  { list }: { list: boolean },
+  { list }: { list: "folder" | "parent" | "none" },
 ): Promise<PathRead> {
   const drive = getDrive(driveIdx, env);
   if (!drive) return { status: "not-found" };
@@ -193,7 +193,7 @@ export async function readPath(
       eb
         .selectFrom("walk")
         .select("target")
-        .where("pos", "=", segments.length - 1),
+        .where("pos", "=", segments.length - (list === "parent" ? 2 : 1)),
     )
     .where("name", "!=", PASSWORD_FILE)
     .orderBy((eb) => eb("mimeType", "=", FOLDER_MIME), "desc")
@@ -202,9 +202,10 @@ export async function readPath(
     .orderBy("modifiedTime", "desc")
     .orderBy("id");
 
-  const [[state], rows, locked, children] = list
-    ? await batch(reader(env.DB), [crawl, path, passwords, listing])
-    : [...(await batch(reader(env.DB), [crawl, path, passwords])), null];
+  const [[state], rows, locked, children] =
+    list !== "none"
+      ? await batch(reader(env.DB), [crawl, path, passwords, listing])
+      : [...(await batch(reader(env.DB), [crawl, path, passwords])), null];
 
   const rootId = realRootId(drive, state?.rootId);
   if (!state?.crawledAt || !rootId) return { status: "not-crawled" };

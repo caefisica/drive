@@ -354,6 +354,40 @@ describe("page loaders", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("link a file to the files of its kind before and after it in its folder", async () => {
+    const image = (id: string, name: string) => ({
+      id,
+      name,
+      mimeType: "image/jpeg",
+      driveIdx: 0,
+      parentId: "photos",
+    });
+    await insertRows(d1, "driveItems", [
+      { id: "photos", name: "photos", mimeType: FOLDER, driveIdx: 0, parentId: ROOT },
+      image("p10", "Foto 10.jpg"),
+      image("p2", "Foto 2.jpg"),
+      image("dupA", "Foto 1.jpg"),
+      image("dupB", "Foto 1.jpg"),
+      { ...image("pdf", "Foto 3.pdf"), mimeType: "application/pdf" },
+    ]);
+    const nav = async (path: string) =>
+      (await pageOf<{ neighbours: unknown }>(await render(pathApp, path))).neighbours;
+
+    expect(await nav("/0/photos/Foto%202.jpg")).toEqual({
+      position: 3,
+      total: 4,
+      previous: { name: "Foto 1.jpg", href: "/0/photos/Foto%201.jpg%20(dupID%3A%20dupB)" },
+      next: { name: "Foto 10.jpg", href: "/0/photos/Foto%2010.jpg" },
+    });
+    expect(await nav("/0/photos/Foto%2010.jpg")).toMatchObject({ position: 4, next: null });
+    expect(await nav("/0/photos/Foto%203.pdf")).toEqual({
+      position: 1,
+      total: 1,
+      previous: null,
+      next: null,
+    });
+  });
+
   it("offer an export for a Docs file and none for a Form", async () => {
     const doc = await pageOf(await render(pathApp, "/0/docs/notes"));
     const form = await pageOf(await render(pathApp, "/0/docs/survey"));

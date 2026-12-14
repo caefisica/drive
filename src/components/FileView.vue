@@ -4,6 +4,8 @@ import { formatDate, formatSize } from "#src/format";
 import { KIND_DISPLAY } from "#src/kind-display";
 import type { FilePage } from "#src/services/page";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
+import FileNav from "#src/components/FileNav.vue";
+import ImageView from "#src/components/ImageView.vue";
 import MediaPlayer from "#src/components/MediaPlayer.vue";
 import PdfView from "#src/components/PdfView.vue";
 
@@ -42,23 +44,29 @@ const details = computed(() =>
       </div>
     </header>
 
+    <!-- Keyed by file: moving to a neighbour reuses this view, and a viewer keeps per-file state. -->
     <MediaPlayer
       v-if="kind === 'video' || kind === 'audio'"
+      :key="page.file.id"
       :kind="kind"
       :src="page.streamUrl"
       :name="page.file.name"
       :resume-key="page.file.id"
     />
 
-    <div v-else-if="kind === 'image'" class="flex justify-center">
-      <img
-        :src="page.streamUrl"
-        :alt="page.file.name"
-        class="max-w-full max-h-screen rounded-xl border border-border"
-      />
-    </div>
+    <ImageView
+      v-else-if="kind === 'image'"
+      :key="page.file.id"
+      :src="page.streamUrl"
+      :name="page.file.name"
+    />
 
-    <PdfView v-else-if="kind === 'pdf'" :src="page.streamUrl" :name="page.file.name" />
+    <PdfView
+      v-else-if="kind === 'pdf'"
+      :key="page.file.id"
+      :src="page.streamUrl"
+      :name="page.file.name"
+    />
 
     <div
       v-else-if="kind === 'code' && page.renderedHtml"
@@ -76,5 +84,7 @@ const details = computed(() =>
       <span class="i-lucide:file w-16 h-16 text-fg-subtle" aria-hidden="true" />
       <p class="text-sm text-fg-muted">Este archivo no tiene vista previa.</p>
     </div>
+
+    <FileNav :nav="page.neighbours" />
   </div>
 </template>
