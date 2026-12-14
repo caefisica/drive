@@ -5,6 +5,7 @@ import { batch, db, reader } from "#src/db";
 import type { UnlockEntry } from "#src/services/crypto";
 import { closedFolders, isHidden } from "#src/services/folder-access";
 import {
+  type ChainRow,
   chainPath,
   chainsQuery,
   driveBases,
@@ -24,16 +25,33 @@ export function googleUrl(fileId: string): string {
   return `https://drive.google.com/open?id=${encodeURIComponent(fileId)}`;
 }
 
+// Google's own player for a file. Like googleUrl, it applies Google's sharing.
+export function googlePreviewUrl(fileId: string): string {
+  return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+}
+
+export type FoundFile = { path: string; item: ChainRow };
+
 // Where a link to a Drive ID leads: the file's browse path in the index, or Google's page when the
 // index lacks the file, its path does not reach a drive root, or a folder this visitor has not
-// unlocked holds it. Listing the drives lets the unique (drive, id) index answer.
+// unlocked holds it.
 export async function fileLink(
   fileId: string,
   unlocked: UnlockEntry[],
   env: CloudEnv["Bindings"],
 ): Promise<string> {
+  return (await findFile(fileId, unlocked, env))?.path ?? googleUrl(fileId);
+}
+
+// The file a Drive ID names in the index, with its browse path, when this visitor may open it.
+// Listing the drives lets the unique (drive, id) index answer.
+export async function findFile(
+  fileId: string,
+  unlocked: UnlockEntry[],
+  env: CloudEnv["Bindings"],
+): Promise<FoundFile | null> {
   const drives = getDrives(env).map((drive) => drive.id);
-  if (drives.length === 0) return googleUrl(fileId);
+  if (drives.length === 0) return null;
 
   const seeds = db
     .selectFrom("driveItems")
@@ -57,8 +75,8 @@ export async function fileLink(
     if (!base || isHidden(closed, driveIdx, parents)) continue;
 
     const path = chainPath(base, chain);
-    if (path) return path;
+    if (path) return { path, item: chain[0] };
   }
 
-  return googleUrl(fileId);
+  return null;
 }

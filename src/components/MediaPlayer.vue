@@ -6,6 +6,9 @@ const props = defineProps<{
   src: string;
   name: string;
   resumeKey: string;
+  // Fills the frame of another site's page instead of sitting in a drive page, with the file's
+  // name as a link to that page.
+  embed?: { pageUrl: string; autoplay: boolean };
 }>();
 
 // A file whose index sits at its end, or one cut into many fragments, makes the browser read far
@@ -301,6 +304,8 @@ onMounted(() => {
   onVolume();
   enhanced.value = true;
   if (m.readyState < 2) startSlowTimer();
+  // A browser may refuse to start with sound; the start button stays for the click it needs.
+  if (props.embed?.autoplay) m.play().catch(() => {});
   document.addEventListener("fullscreenchange", onFullscreenChange);
   window.addEventListener("pagehide", remember);
 });
@@ -330,10 +335,10 @@ const startLabel = computed(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div :class="['flex flex-col', embed ? isVideo && 'h-full' : 'gap-3']">
     <div
       ref="root"
-      :class="['player', isVideo ? 'player-video' : 'player-audio']"
+      :class="['player', isVideo ? 'player-video' : 'player-audio', embed && 'player-embed']"
       :data-enhanced="enhanced || undefined"
       :data-started="started || !isVideo || undefined"
       :data-idle="idle || undefined"
@@ -371,6 +376,10 @@ const startLabel = computed(() => {
 
       <template v-if="enhanced">
         <div v-if="isVideo" class="player-shade" />
+        <a v-if="embed" class="player-title" :href="embed.pageUrl" target="_blank" rel="noopener">
+          <span class="truncate">{{ name }}</span>
+          <span class="i-lucide:external-link shrink-0" aria-hidden="true" />
+        </a>
         <span v-if="isVideo && waiting && playing" class="player-spinner" aria-hidden="true" />
 
         <button v-if="isVideo" type="button" class="player-start" @click="start">
@@ -479,12 +488,12 @@ const startLabel = computed(() => {
       </template>
     </div>
 
-    <p v-if="failed" role="alert" class="text-sm text-fg-muted">
+    <p v-if="failed" role="alert" :class="['text-sm text-fg-muted', embed && 'px-3 py-2']">
       Este navegador no puede reproducir el archivo.
       <a :href="src" :download="name" class="text-accent underline">Descárgalo</a> para verlo en tu
       equipo.
     </p>
-    <p v-else-if="slow" role="status" class="text-sm text-fg-muted">
+    <p v-else-if="slow" role="status" :class="['text-sm text-fg-muted', embed && 'px-3 py-2']">
       {{ noun }} tarda en cargar desde Google Drive. Puedes esperar o
       <a :href="src" :download="name" class="text-accent underline">descargarlo</a>.
     </p>
@@ -533,9 +542,17 @@ const startLabel = computed(() => {
   cursor: pointer;
 }
 
-.player-video:fullscreen {
+.player-video:fullscreen,
+.player-embed {
   border: 0;
   border-radius: 0;
+}
+
+/* The frame sets the size; the notes below the video take their line from it. */
+.player-video.player-embed {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
 }
 
 .player-video[data-idle],
@@ -644,8 +661,34 @@ const startLabel = computed(() => {
   display: none;
 }
 
-.player-video[data-idle] .player-shade {
+.player-video[data-idle] .player-shade,
+.player-video[data-idle] .player-title {
   opacity: 0;
+}
+
+.player-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.player-title:hover {
+  text-decoration: underline;
+}
+
+.player-video .player-title {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 0.625rem 0.75rem 1.5rem;
+  background: linear-gradient(to bottom, #0008, transparent);
+  transition: opacity 250ms ease-out;
+}
+
+.player-audio .player-title {
+  margin-bottom: 0.25rem;
 }
 
 .player-video[data-idle] .player-controls {
@@ -894,6 +937,7 @@ const startLabel = computed(() => {
 @media (prefers-reduced-motion: reduce) {
   .player-controls,
   .player-shade,
+  .player-title,
   .player-progress {
     transition: none;
   }
