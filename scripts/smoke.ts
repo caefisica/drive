@@ -16,17 +16,27 @@ async function linkedFiles(base: string): Promise<{ status: number; files: strin
   return { status: home.status, files };
 }
 
+async function answersOk(base: string, file: string): Promise<boolean> {
+  const response = await fetch(new URL(file, base));
+  await response.body?.cancel();
+  return response.status === 200;
+}
+
 // Cloudflare rolls a new version out over seconds. Until it finishes, an old isolate can serve a
-// home page that links the previous build's files, which the new version no longer holds.
+// home page that links the previous build's files, and a new file can answer 404 for a while
+// after the new home page links it.
 async function waitForRollout(base: string) {
   const built = new Set(readdirSync(DEPLOYED_ASSETS).map((name) => `/assets/${name}`));
   const deadline = Date.now() + ROLLOUT_LIMIT_MS;
   while (Date.now() < deadline) {
     const { files } = await linkedFiles(base);
-    if (files.length > 0 && files.every((file) => built.has(file))) return;
+    if (files.length > 0 && files.every((file) => built.has(file))) {
+      const served = await Promise.all(files.map((file) => answersOk(base, file)));
+      if (served.every(Boolean)) return;
+    }
     await Bun.sleep(3000);
   }
-  throw new Error(`${base} still links files outside ${DEPLOYED_ASSETS} after 90s`);
+  throw new Error(`${base} did not serve this build's files within 90s`);
 }
 
 async function check(base: string): Promise<string[]> {
