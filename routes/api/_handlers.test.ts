@@ -278,6 +278,33 @@ describe("GET /api/stream/:fileId for an MP4", () => {
     );
   });
 
+  it("keeps the layout in the row, so the next view reads only the parts it serves", async () => {
+    const first = new Uint8Array(await (await streamOf("stored", moovEnd)).arrayBuffer());
+    const row = await bindings()
+      .DB.prepare("select media_layout from drive_items where id = 'stored'")
+      .first<{ media_layout: string }>();
+
+    expect(JSON.parse(row!.media_layout)).toEqual({
+      kind: "moov-end",
+      insertAt: mdatStart,
+      moovStart,
+      moovSize: moovEnd.length - moovStart,
+    });
+
+    const second = await streamOf("stored", moovEnd);
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(first);
+    const reads = upstream.mock.calls.flatMap(
+      ([, init]) => new Headers(init?.headers).get("Range") ?? [],
+    );
+    expect(reads.sort()).toEqual(
+      [
+        `bytes=0-${mdatStart - 1}`,
+        `bytes=${moovStart}-${moovEnd.length - 1}`,
+        `bytes=${mdatStart}-${moovStart - 1}`,
+      ].sort(),
+    );
+  });
+
   it.each([
     ["the first byte", "bytes=0-0"],
     ["the file type box into moov", "bytes=10-60"],

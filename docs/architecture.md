@@ -35,6 +35,7 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                |
 | `src/services/media-stream.ts`        | Serves a file's bytes for `/api/stream`: an MP4 with `moov` at the end as its faststart view, anything else as Drive stores it.                             |
 | `src/services/media-layout.ts`        | Reads an MP4's top-level boxes, patches the chunk offsets in `moov`, and maps a byte range of the faststart view to ranges of the stored file.              |
+| `src/services/media-layouts.ts`       | Stores each MP4's layout in `drive_items.media_layout`: the probe of one file, and the layouts pass that probes a drive's pending files ahead of views.     |
 | `src/test-support/`                   | An in-memory Google Drive for tests (`fake-drive.ts`), the platform bindings, and table helpers.                                                            |
 | `src/services/crypto.ts`              | HMAC signing of stream tokens and unlock cookies, PBKDF2 passwords.                                                                                         |
 | `src/services/folder-access.ts`       | The password check against `folder_passwords`, the unlock cookie, and the lock checks shared by the page service, `/api/unlock` and search.                 |
@@ -52,8 +53,8 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
 | `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
-| `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule.                                                                                                            |
-| `queues/crawl.ts`                     | Full crawl of a drive (a start, then steps of up to 20 folders, each queuing the next) and the feed's subtree steps.                                        |
+| `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule, then queues a layouts pass for a drive with MP4s that have no layout.                                      |
+| `queues/crawl.ts`                     | Full crawl of a drive (a start, then steps of up to 20 folders, each queuing the next), the feed's subtree steps and the layouts pass.                      |
 | `scripts/set-password.ts`             | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                  |
 
 ## Viewing a path
@@ -112,17 +113,18 @@ MP4 saved with `moov` after its media data makes the player read the start, seek
 to the end and come back. `src/services/media-stream.ts` serves such a file as
 its faststart view instead, without writing to Drive:
 
-1. It reads the file's size, modification time and type from `drive_items`.
-   Files that are not MP4, QuickTime or M4A, and files missing from the index,
-   are proxied as stored, `Range` included.
-2. On the first request for a version of the file, `probeLayout` reads the
+1. It reads the file's size, modification time, type and stored layout from
+   `drive_items`. Files that are not MP4, QuickTime or M4A, and files missing
+   from the index, are proxied as stored, `Range` included.
+2. The layout comes from `drive_items.media_layout`. The cron's
+   [layouts pass](sync.md#layouts-pass) fills it ahead of views, so a view
+   usually finds it. A file with no layout yet, or one the pass could not read,
+   is probed by the view, which stores the result. `probeLayout` reads the
    top-level boxes with range requests: the first 64 KB, then the rest of the
    file in one read when that rest is at most 16 MB plus 64 KB, or else each box
    header on its own. A file whose `moov` follows the first `mdat` gets the
    layout `moov-end`, with the offset of that `mdat` and the position of `moov`.
-   Every other file, including fragmented ones, gets `passthrough`. The layout
-   is cached in KV for 30 days under `media:<drive>:<file>:<modified>:<size>`
-   and in the isolate's memory.
+   Every other file, including fragmented ones, gets `passthrough`.
 3. The view is the bytes before the first `mdat`, then `moov` with every `stco`
    and `co64` chunk offset shifted by the size of `moov`, then the rest of the
    file without the old `moov`. It has the size of the stored file.
@@ -158,9 +160,11 @@ one place, `src/url-names.ts`, and every listing and lookup goes through it:
 ### What the index stores
 
 A `drive_items` row holds only what Drive says about one file: its ID, parent,
-raw name, kind, size and modification time. No row holds a URL, a path or a
-suffix. The path of a file below a folder that was renamed or moved is correct
-the moment that folder's row changes.
+raw name, kind, size and modification time. An MP4's row also holds its
+`media_layout`, which the upsert clears when the file's type, size, modification
+time or shortcut target changes, and keeps through a rename or a move. No row
+holds a URL, a path or a suffix. The path of a file below a folder that was
+renamed or moved is correct the moment that folder's row changes.
 
 A shortcut has a row of its own. Its `mime_type` is its target's, and
 `shortcut_target_id` holds the target's ID. A listing shows the shortcut as its

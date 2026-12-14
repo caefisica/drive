@@ -64,6 +64,9 @@ const ITEM_FIELDS = [
   "shortcutTargetId",
 ] as const;
 
+// The fields that change when a file's bytes change. Its media layout holds only while they match.
+const CONTENT_FIELDS = ["mimeType", "size", "modifiedTime", "shortcutTargetId"] as const;
+
 // Writes the rows, ROWS_PER_INSERT to a statement. A row that matches the stored one is left alone:
 // D1 bills every row written, an index entry included, and most rows a crawl lists have not
 // changed.
@@ -102,9 +105,22 @@ function upsertChunk(driveIdx: number, rows: ItemRow[], guard: Guard) {
     .onConflict((oc) =>
       oc
         .columns(["driveIdx", "id"])
-        .doUpdateSet((eb) =>
-          Object.fromEntries(ITEM_FIELDS.map((name) => [name, eb.ref(`excluded.${name}`)])),
-        )
+        .doUpdateSet((eb) => ({
+          ...Object.fromEntries(ITEM_FIELDS.map((name) => [name, eb.ref(`excluded.${name}`)])),
+          // A rename or a move keeps the bytes, and with them the layout.
+          mediaLayout: eb
+            .case()
+            .when(
+              eb.and(
+                CONTENT_FIELDS.map((name) =>
+                  eb(`driveItems.${name}`, "is", eb.ref(`excluded.${name}`)),
+                ),
+              ),
+            )
+            .then(eb.ref("driveItems.mediaLayout"))
+            .else(null)
+            .end(),
+        }))
         .where((eb) =>
           eb.or(
             ITEM_FIELDS.map((name) =>

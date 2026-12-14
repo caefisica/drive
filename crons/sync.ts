@@ -2,14 +2,21 @@ import { defineScheduled } from "void";
 
 import { getDrives } from "#src/config";
 import { syncDrive } from "#src/services/drive-sync";
+import { queueLayouts } from "#src/services/media-layouts";
 
 export const cron = "*/15 * * * *";
 
 // Every drive syncs even when another fails. A failure then fails the invocation, so Cloudflare
-// counts the tick as an error instead of a success.
+// counts the tick as an error instead of a success. Only the cron queues a layouts pass, one per
+// tick; a webhook would queue one per change, and the passes would probe the same files.
 export default defineScheduled(async (_, env) => {
   const drives = getDrives(env);
-  const results = await Promise.allSettled(drives.map((drive) => syncDrive(drive.id, env)));
+  const results = await Promise.allSettled(
+    drives.map(async (drive) => {
+      await syncDrive(drive.id, env);
+      await queueLayouts(drive.id, env);
+    }),
+  );
   const failed = drives.flatMap((drive, i) => {
     const result = results[i];
 
