@@ -230,6 +230,26 @@ export function isWorkspaceFile(mimeType: string): boolean {
   return Object.hasOwn(WORKSPACE_EXPORT, mimeType);
 }
 
+const PDF_PREVIEW = new Set([
+  "application/vnd.google-apps.document",
+  "application/vnd.google-apps.spreadsheet",
+  "application/vnd.google-apps.presentation",
+]);
+
+export function hasPdfPreview(mimeType: string): boolean {
+  return PDF_PREVIEW.has(mimeType);
+}
+
+export type ExportFormat = "office" | "pdf";
+
+function exportTarget(mimeType: string, format: ExportFormat) {
+  if (format === "pdf") {
+    return hasPdfPreview(mimeType) ? { mimeType: "application/pdf", extension: ".pdf" } : null;
+  }
+  const target = WORKSPACE_EXPORT[mimeType];
+  return target ? { mimeType: target, extension: WORKSPACE_EXTENSION[mimeType] } : null;
+}
+
 // A file's bytes as Drive answers them. A `range` passes through, so the answer may be a 206.
 export async function fetchFileMedia(
   driveIdx: number,
@@ -247,11 +267,13 @@ export type WorkspaceExport =
   | { status: "ok"; name: string; mimeType: string; extension: string; body: Response["body"] }
   | { status: "not-found" | "not-exportable" | "failed" };
 
-// A Workspace document converted to its Office or SVG form.
+// A Workspace document converted to its Office or SVG form, or to a PDF for its preview.
+// Drive refuses to export a file larger than 10 MB, which answers "failed".
 export async function exportWorkspaceFile(
   driveIdx: number,
   fileId: string,
   env: CloudEnv["Bindings"],
+  format: ExportFormat = "office",
 ): Promise<WorkspaceExport> {
   const token = await getAccessToken(driveIdx, env);
   const headers = { Authorization: `Bearer ${token}` };
@@ -263,20 +285,14 @@ export async function exportWorkspaceFile(
   if (!meta.ok) return { status: "not-found" };
 
   const { name, mimeType } = (await meta.json()) as { name: string; mimeType: string };
-  const exportMimeType = WORKSPACE_EXPORT[mimeType];
-  if (!exportMimeType) return { status: "not-exportable" };
+  const target = exportTarget(mimeType, format);
+  if (!target) return { status: "not-exportable" };
 
   const exported = await fetch(
-    `${FILES_BASE_URL}/${fileId}/export?mimeType=${encodeURIComponent(exportMimeType)}`,
+    `${FILES_BASE_URL}/${fileId}/export?mimeType=${encodeURIComponent(target.mimeType)}`,
     { headers },
   );
   if (!exported.ok) return { status: "failed" };
 
-  return {
-    status: "ok",
-    name,
-    mimeType: exportMimeType,
-    extension: WORKSPACE_EXTENSION[mimeType],
-    body: exported.body,
-  };
+  return { status: "ok", name, ...target, body: exported.body };
 }

@@ -95,6 +95,61 @@ describe.each(["stream", "export"])("GET /api/%s/:fileId", (route) => {
   });
 });
 
+describe("GET /api/export/:fileId", () => {
+  function stubWorkspaceFile(name: string, mimeType: string) {
+    upstream = vi.fn(async (input: string | URL) => {
+      const url = input.toString();
+      if (url.startsWith("https://oauth2.googleapis.com/")) {
+        return Response.json({ access_token: "access", expires_in: 3600 });
+      }
+      if (url.includes("fields=name,mimeType")) return Response.json({ name, mimeType });
+      return new Response("exported bytes");
+    });
+    vi.stubGlobal("fetch", upstream);
+  }
+
+  async function exportOf(query: string) {
+    const token = encodeURIComponent(await signStreamToken("file1", 0, STREAM_SECRET));
+    return request(`/api/export/file1?d=0&t=${token}${query}`);
+  }
+
+  const exportedAs = () =>
+    new URL(upstream.mock.calls.at(-1)![0].toString()).searchParams.get("mimeType");
+
+  it.each([
+    {
+      as: "Office download",
+      query: "",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      disposition: `attachment; filename="Gu_a _clase_.docx"; filename*=UTF-8''Gu%C3%ADa%20%E2%80%9Cclase%E2%80%9D.docx`,
+    },
+    {
+      as: "PDF preview",
+      query: "&as=pdf",
+      mimeType: "application/pdf",
+      disposition: `inline; filename="Gu_a _clase_.pdf"; filename*=UTF-8''Gu%C3%ADa%20%E2%80%9Cclase%E2%80%9D.pdf`,
+    },
+  ])("serves a Docs file as its $as", async (c) => {
+    stubWorkspaceFile("Guía “clase”", "application/vnd.google-apps.document");
+
+    const response = await exportOf(c.query);
+
+    expect(response.status).toBe(200);
+    expect(exportedAs()).toBe(c.mimeType);
+    expect(response.headers.get("content-type")).toBe(c.mimeType);
+    expect(response.headers.get("content-disposition")).toBe(c.disposition);
+    expect(await response.text()).toBe("exported bytes");
+  });
+
+  it("refuses a PDF preview of a drawing, which exports only as SVG", async () => {
+    stubWorkspaceFile("Diagrama", "application/vnd.google-apps.drawing");
+
+    const response = await exportOf("&as=pdf");
+
+    expect(response.status).toBe(400);
+  });
+});
+
 describe("GET /api/stream/:fileId", () => {
   it("streams the file for a token signed for the requested drive", async () => {
     stubGoogle();
