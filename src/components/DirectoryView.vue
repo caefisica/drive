@@ -37,9 +37,21 @@ const shown = computed(() => {
   <h1 class="sr-only">{{ title }}</h1>
 
   <div class="flex flex-col gap-4">
-    <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <BreadcrumbNav :drive-id="page.drive.id" :segments="page.segments" last-is-current />
-      <span class="sm:ml-auto text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
+    <div class="flex items-center gap-3 min-h-8">
+      <BreadcrumbNav class="flex-1" :drive="page.drive" :segments="page.segments" last-is-current />
+      <span class="hidden sm:inline text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
+      <a
+        v-if="page.contributeUrl"
+        :href="page.contributeUrl"
+        target="_blank"
+        rel="noopener"
+        aria-label="Aportar material"
+        title="Aportar material"
+        class="btn shrink-0 h-8 px-2 sm:px-2.5 text-xs"
+      >
+        <span class="i-lucide:upload w-3.5 h-3.5" aria-hidden="true" />
+        <span class="hidden sm:inline">Aportar</span>
+      </a>
     </div>
 
     <input

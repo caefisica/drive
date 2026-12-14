@@ -10,22 +10,7 @@ defineProps<{ page: ShownPage }>();
 
 <template>
   <div class="flex flex-col gap-6">
-    <div
-      v-if="page.drives.length > 1 || page.contributeUrl"
-      class="flex items-center gap-3 min-w-0"
-    >
-      <DriveTabs class="min-w-0" :drives="page.drives" :drive-idx="page.driveIdx" />
-      <a
-        v-if="page.contributeUrl"
-        :href="page.contributeUrl"
-        target="_blank"
-        rel="noopener"
-        class="btn ml-auto shrink-0 text-sm"
-      >
-        <span class="i-lucide:upload w-4 h-4" aria-hidden="true" />
-        Aportar material
-      </a>
-    </div>
+    <DriveTabs :drives="page.drives" :drive-idx="page.driveIdx" />
     <PasswordGate
       v-if="page.type === 'locked'"
       :drive-idx="page.driveIdx"

@@ -117,6 +117,19 @@ describe("readPath listing", () => {
     expect(await idsIn()).toEqual(["y", "z", "A", "b", "new", "old"]);
   });
 
+  it("orders the numbers in names by value", async () => {
+    fake.put(
+      folder("s10", "10 Semestre", ROOT),
+      folder("s1", "1 Semestre", ROOT),
+      folder("s2", "2 Semestre", ROOT),
+      file("c10", "Clase 10.pdf", ROOT),
+      file("c9", "Clase 9.pdf", ROOT),
+    );
+    await crawlAll();
+
+    expect(await idsIn()).toEqual(["s1", "s2", "s10", "c9", "c10"]);
+  });
+
   it("lists only the folder the path names", async () => {
     fake.put(folder("D", "Docs", ROOT), file("A", "a.txt", "D"), file("T", "top.txt", ROOT));
     await crawlAll();

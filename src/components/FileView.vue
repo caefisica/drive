@@ -25,7 +25,7 @@ const details = computed(() =>
 <template>
   <div class="flex flex-col gap-6">
     <header class="flex flex-col gap-3">
-      <BreadcrumbNav :drive-id="page.drive.id" :segments="page.segments" :last-is-current="false" />
+      <BreadcrumbNav :drive="page.drive" :segments="page.segments" :last-is-current="false" />
       <div class="flex flex-wrap items-baseline gap-x-4 gap-y-3">
         <div class="flex flex-col gap-1 min-w-0 flex-1 basis-64">
           <h1 class="text-lg font-bold text-fg break-words">{{ page.file.name }}</h1>
