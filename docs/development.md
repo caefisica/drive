@@ -48,7 +48,7 @@ files ([vite.config.ts](../vite.config.ts)).
 
 Tests sit next to the code as `*.test.ts`. Files in `routes/` start with `_` so
 Void does not serve them as routes. Most run against a local D1 database and KV
-that Wrangler provides, with the migrations applied. The Drive is either mocked
+that Miniflare provides, with the migrations applied. The Drive is either mocked
 or the in-memory [fake Drive](../src/test-support/fake-drive.ts).
 [src/index-urls.test.ts](../src/index-urls.test.ts) runs the crawl consumer, the
 cron, the webhook, the page loaders and search together against the fake Drive,
@@ -61,8 +61,7 @@ renders the browse and search pages to HTML with Vue's server renderer, from a
 view model, with no D1.
 [scripts/set-password.test.ts](../scripts/set-password.test.ts) runs the script
 itself, so `bun` must be on the `PATH`. The script tests apply the migrations to
-a local D1 database in a temporary directory through `wrangler d1 execute`,
-which takes a few seconds per test.
+a local D1 database in a temporary directory through Miniflare.
 
 ## Database changes
 

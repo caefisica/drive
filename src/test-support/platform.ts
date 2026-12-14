@@ -1,4 +1,4 @@
-import { getPlatformProxy } from "wrangler";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { applyMigrations } from "./migrations";
 
@@ -38,8 +38,19 @@ function holding<T extends object>(target: T): T {
 
 function boot() {
   shared.__booted ??= (async () => {
-    const proxy = await getPlatformProxy({ configPath: "test/wrangler.jsonc", persist: false });
-    const env = proxy.env as unknown as Bindings;
+    const mf = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script: "export default {}",
+        compatibilityDate: "2026-08-30",
+        d1Databases: ["DB"],
+        kvNamespaces: ["KV"],
+        ratelimits: {
+          UNLOCK_LIMITER: { namespace_id: "1001", simple: { limit: 10, period: 60 } },
+        },
+      }),
+    );
+    const env = (await mf.getBindings()) as unknown as Bindings;
     const bindings = { ...env, DB: holding(env.DB) };
     await applyMigrations(bindings.DB);
 

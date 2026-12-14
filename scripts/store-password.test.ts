@@ -24,11 +24,11 @@ function store(options: Partial<StorePasswordOptions> = {}) {
   });
 }
 
-// Each write and read starts Wrangler, which takes seconds.
-describe("storePassword", { timeout: 120_000 }, () => {
-  beforeEach(() => {
+// Each write and read starts workerd.
+describe("storePassword", { timeout: 60_000 }, () => {
+  beforeEach(async () => {
     persistDir = mkdtempSync(join(tmpdir(), "store-password-"));
-    migrateLocalD1(persistDir);
+    await migrateLocalD1(persistDir);
   });
 
   afterEach(() => {
@@ -44,7 +44,7 @@ describe("storePassword", { timeout: 120_000 }, () => {
       location: "the local database",
     });
 
-    const [row] = storedPasswords(persistDir);
+    const [row] = await storedPasswords(persistDir);
     expect(row).toMatchObject({ driveIdx: 1, folderId: "SHARED_DRIVE_ID" });
     expect(await verifyPassword("secret", row.hash)).toBe(true);
     expect(await verifyPassword("wrong", row.hash)).toBe(false);
@@ -53,7 +53,7 @@ describe("storePassword", { timeout: 120_000 }, () => {
   it("locks the folder it is given and nothing else, whatever its id holds", async () => {
     await store({ driveIdx: 1, folderId: "it's'); DROP TABLE folder_passwords; --" });
 
-    expect(storedPasswords(persistDir).map((row) => row.folderId)).toEqual([
+    expect((await storedPasswords(persistDir)).map((row) => row.folderId)).toEqual([
       "it's'); DROP TABLE folder_passwords; --",
     ]);
   });
@@ -62,7 +62,7 @@ describe("storePassword", { timeout: 120_000 }, () => {
     await store();
     await store({ password: "another" });
 
-    const rows = storedPasswords(persistDir);
+    const rows = await storedPasswords(persistDir);
     expect(rows.map((row) => [row.driveIdx, row.folderId])).toEqual([[0, "root"]]);
     expect(await verifyPassword("another", rows[0].hash)).toBe(true);
   });

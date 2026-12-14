@@ -11,11 +11,11 @@ PBKDF2 and stores the hash in the `folder_passwords` table of D1. It reads
 `DRIVES` from `.env`, which Bun loads, and exits when the drive is not in it.
 The logic is in [scripts/store-password.ts](../scripts/store-password.ts).
 
-Set a password on a deployed app with `--remote`. The script runs
-`wrangler d1 execute --remote` on the database that
-[void.lock.json](../void.lock.json) names, so Wrangler must be signed in to the
-Cloudflare account, or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must
-be set:
+Set a password on a deployed app with `--remote`. The script runs `cf d1 query`
+on the database that [void.lock.json](../void.lock.json) names. `cf` is pinned
+in [mise.toml](../mise.toml) and must be signed in to the Cloudflare account
+(`cf auth login`), or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must be
+set:
 
 ```sh
 bun scripts/set-password.ts --drive 0 --password secret123 --remote
@@ -55,8 +55,8 @@ folder therefore covers everything below it. A My Drive root configured as
 Delete the row to remove the password:
 
 ```sh
-bunx wrangler d1 execute drive-db --remote \
-  --command "DELETE FROM folder_passwords WHERE drive_idx = 0 AND folder_id = 'root'"
+cf d1 query "$(jq -r '.resolved.d1_databases[0].database_id' void.lock.json)" \
+  --sql "DELETE FROM folder_passwords WHERE drive_idx = 0 AND folder_id = 'root'"
 ```
 
 ## Unlock
