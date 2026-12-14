@@ -20,9 +20,14 @@ import {
   upsertItems,
   type Guard,
 } from "./sync-rows";
+import type { LayoutsStep } from "./media-layouts";
 import type { SubtreeStep } from "./sync-subtree";
 
-export type CrawlMessage = { type: "start"; driveIdx: number } | CrawlStep | SubtreeStep;
+export type CrawlMessage =
+  | { type: "start"; driveIdx: number }
+  | CrawlStep
+  | SubtreeStep
+  | LayoutsStep;
 
 export type CrawlStep = { type: "step"; driveIdx: number; epoch: number };
 

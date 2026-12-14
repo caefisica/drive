@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -6,6 +7,20 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+
+// Containers that keep their index in a `moov` box, which the stream route may reorder.
+export const MOOV_MIME_TYPES = [
+  "video/mp4",
+  "video/quicktime",
+  "video/x-m4v",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/m4a",
+];
+
+// The rows that still need a layout. A query uses this exact text, so SQLite's planner can match
+// it to the partial index idx_di_layout_pending.
+export const LAYOUT_PENDING = `media_layout IS NULL AND size > 0 AND mime_type IN (${MOOV_MIME_TYPES.map((type) => `'${type}'`).join(", ")})`;
 
 // A file ID is unique only within a drive: two configured drives may overlap, as when one drive is a
 // folder inside another. `seq` is the stable integer key the search index `drive_items_fts` points
@@ -24,10 +39,17 @@ export const driveItems = sqliteTable(
     // The file a shortcut points at. `mimeType` holds the mime type of that target, so a shortcut to
     // a folder is listed and opened as a folder.
     shortcutTargetId: text("shortcut_target_id"),
+    // How the stream route serves an MP4 or QuickTime file, as JSON (src/services/media-layout.ts).
+    // Null until a layouts pass or a first view probes the file, and again once its size,
+    // modification time or type changes.
+    mediaLayout: text("media_layout"),
   },
   (t) => [
     uniqueIndex("idx_di_drive_id").on(t.driveIdx, t.id),
     index("idx_di_siblings").on(t.driveIdx, t.parentId, t.name),
+    // Only files that still need a layout have an entry, so the index stays small and a file
+    // leaves it with the write that stores its layout.
+    index("idx_di_layout_pending").on(t.driveIdx, t.seq).where(sql.raw(LAYOUT_PENDING)),
   ],
 );
 

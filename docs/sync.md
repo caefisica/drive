@@ -29,14 +29,16 @@ an error page that asks the visitor to come back in a few minutes
 [queues/crawl.ts](../queues/crawl.ts) consumes the `crawl` queue one message at
 a time and retries a failed message 3 times. A crawl is a chain of messages for
 one drive: one `start`, then one `step` at a time. The feed queues `subtree`
-messages for folders it brings in (see [Incremental sync](#incremental-sync)).
-Each message queues the next before it is acknowledged. A message of any other
-shape is acknowledged and dropped.
+messages for folders it brings in (see [Incremental sync](#incremental-sync)),
+and the cron queues `layouts` messages (see [Layouts pass](#layouts-pass)). Each
+message queues the next before it is acknowledged. A message of any other shape
+is acknowledged and dropped.
 
 ```json
 { "type": "start", "driveIdx": 0 }
 { "type": "step", "driveIdx": 0, "epoch": 1 }
 { "type": "subtree", "driveIdx": 0, "folderIds": ["1AbC…"] }
+{ "type": "layouts", "driveIdx": 0, "after": 0, "left": 10 }
 ```
 
 - `start` looks up the drive's root, so a My Drive configured as `root` starts
@@ -70,6 +72,32 @@ Pages keep serving the drive while a crawl runs, and each folder shows its new
 listing once a step has listed it. The change feed waits while a crawl runs, so
 changes made meanwhile show when the crawl ends.
 
+## Layouts pass
+
+The stream route serves an MP4 with `moov` at the end as its
+[faststart view](architecture.md#viewing-a-path), which needs the file's layout.
+The layouts pass stores each layout in `drive_items.media_layout` before anyone
+views the file ([media-layouts.ts](../src/services/media-layouts.ts)).
+
+- After `syncDrive`, each cron tick checks the partial index
+  `idx_di_layout_pending` for an MP4, QuickTime or M4A row of the drive with no
+  layout. When it finds one, it queues `layouts` with `left: 10`. Only the cron
+  queues a pass, so a burst of webhooks does not start passes that probe the
+  same files.
+- A `layouts` step takes up to 20 pending rows with `seq` above `after`, probes
+  them with at most 40 Drive reads, and stores their layouts in one batch. It
+  queues the next step, with `after` set to the last row it probed, while rows
+  may remain and `left` is above 1.
+- A file whose probe fails is stored as `unknown`. No pass probes it again; its
+  next view does. A file that needs more reads than a whole step is stored as
+  `passthrough` and served as stored.
+- A store lands only while the row's size and modification time match the probed
+  version and its layout is still missing or `unknown`.
+
+A step of 20 files reads about 40 rows and writes 20. The upsert clears a layout
+when the file's type, size, modification time or shortcut target changes, and
+the next tick probes the file again.
+
 ## Incremental sync
 
 `syncDrive(driveIdx, env)` is what the cron job and the webhook call. When the
@@ -101,7 +129,8 @@ the feed drops the change token, and the next tick crawls the whole drive.
 ### Cron
 
 [crons/sync.ts](../crons/sync.ts) runs every 15 minutes (`*/15 * * * *`). It
-calls `syncDrive` for every configured drive in parallel. Every drive runs to
+calls `syncDrive` for every configured drive in parallel, then queues a
+[layouts pass](#layouts-pass) for each drive that needs one. Every drive runs to
 the end, and when any of them fails the handler throws, so Cloudflare records
 the tick as an error. A drive's `status` cannot show a failure that blocks D1
 writes, such as the daily write limit, because writing `error` fails too.

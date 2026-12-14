@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { FOLDER_MIME } from "#src/integrations/google-drive";
 import { FakeDrive, file } from "#src/test-support/fake-drive";
+import { metered, type Meter } from "#src/test-support/metered";
 import { bindings } from "#src/test-support/platform";
 import { all, db } from "#src/db";
 import { clearTables, insertRows } from "#src/test-support/tables";
@@ -25,54 +26,12 @@ const STEP_BUDGET = FILES_PER_FOLDER * 8;
 const creds = { name: "d", clientId: "c", clientSecret: "s", refreshToken: "r" };
 
 let env: Parameters<typeof readPath>[2];
-let rowsRead = 0;
-let rowsWritten = 0;
-
-type Result = { meta?: { rows_read?: number; rows_written?: number } };
-
-function counted<R extends Result | Result[]>(results: R): R {
-  for (const result of [results].flat()) {
-    rowsRead += result.meta?.rows_read ?? 0;
-    rowsWritten += result.meta?.rows_written ?? 0;
-  }
-  return results;
-}
-
-function meteredStatement(statement: D1PreparedStatement): D1PreparedStatement {
-  return new Proxy(statement, {
-    get(target, key) {
-      const value = Reflect.get(target, key) as unknown;
-      if (typeof value !== "function") return value;
-      if (key === "bind") {
-        return (...args: unknown[]) => meteredStatement(value.apply(target, args));
-      }
-      if (key === "all" || key === "run") return async () => counted(await value.call(target));
-      return value.bind(target);
-    },
-  });
-}
-
-// Adds up `meta.rows_read` and `meta.rows_written` of every statement run through the binding, a batch or a session.
-function metered<T extends D1Database | D1DatabaseSession>(d1: T): T {
-  return new Proxy(d1, {
-    get(target, key) {
-      const value = Reflect.get(target, key) as unknown;
-      if (typeof value !== "function") return value;
-      if (key === "prepare") return (query: string) => meteredStatement(value.call(target, query));
-      if (key === "batch") {
-        return async (statements: D1PreparedStatement[]) =>
-          counted(await value.call(target, statements));
-      }
-      if (key === "withSession") return (...args: unknown[]) => metered(value.apply(target, args));
-      return value.bind(target);
-    },
-  });
-}
+const meter: Meter = { rowsRead: 0, rowsWritten: 0 };
 
 async function rowsReadBy(action: () => Promise<unknown>): Promise<number> {
-  rowsRead = 0;
+  meter.rowsRead = 0;
   await action();
-  return rowsRead;
+  return meter.rowsRead;
 }
 
 beforeAll(async () => {
@@ -98,7 +57,7 @@ beforeAll(async () => {
 beforeEach(() => {
   env = {
     ...bindings(),
-    DB: metered(bindings().DB),
+    DB: metered(bindings().DB, meter),
     DRIVES: JSON.stringify([{ ...creds, kind: "shared_drive", rootId: ROOT }]),
   } as typeof env;
 });
@@ -171,11 +130,11 @@ describe("rows billed per request", () => {
     await step();
     await insertRows(env.DB, "crawlPending", { driveIdx: 0, folderId: "F42" });
 
-    rowsWritten = 0;
+    meter.rowsWritten = 0;
     await step();
 
     // What remains is the folder off the pending list and the crawl's progress stamp.
-    expect(rowsWritten).toBeLessThan(FILES_PER_FOLDER / 5);
+    expect(meter.rowsWritten).toBeLessThan(FILES_PER_FOLDER / 5);
   });
 
   it("the last crawl step reads the drive a few times, not once per folder", async () => {

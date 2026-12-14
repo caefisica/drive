@@ -1,0 +1,2 @@
+ALTER TABLE `drive_items` ADD `media_layout` text;--> statement-breakpoint
+CREATE INDEX `idx_di_layout_pending` ON `drive_items` (`drive_idx`,`seq`) WHERE media_layout IS NULL AND size > 0 AND mime_type IN ('video/mp4', 'video/quicktime', 'video/x-m4v', 'audio/mp4', 'audio/x-m4a', 'audio/m4a');

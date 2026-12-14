@@ -1,34 +1,23 @@
 import type { CloudEnv } from "void";
 
+import { MOOV_MIME_TYPES } from "#db/schema";
 import { all, db, reader } from "#src/db";
 import { fetchFileMedia } from "#src/integrations/google-drive";
+import { partsOf, patchMoov, type Probe } from "#src/services/media-layout";
 import {
-  partsOf,
-  patchMoov,
-  probeLayout,
-  type MediaLayout,
-  type Probe,
-} from "#src/services/media-layout";
+  parseLayout,
+  probeFile,
+  readRange,
+  storeLayout,
+  type MediaFile,
+} from "#src/services/media-layouts";
 
 type Env = CloudEnv["Bindings"];
 
-// Containers that keep their index in a `moov` box. Any other file is proxied as stored.
-const MOOV_MIME_TYPES = new Set([
-  "video/mp4",
-  "video/quicktime",
-  "video/x-m4v",
-  "audio/mp4",
-  "audio/x-m4a",
-  "audio/m4a",
-]);
-
 const PASSED_HEADERS = ["Content-Type", "Content-Length", "Content-Range", "Last-Modified", "ETag"];
-const LAYOUT_TTL_SECONDS = 30 * 86_400;
-// Layouts already read by this isolate, so a player's many range requests skip KV.
-const LAYOUT_MEMO_SIZE = 256;
-const layoutMemo = new Map<string, MediaLayout>();
+const MOOV_TYPES = new Set(MOOV_MIME_TYPES);
 
-type Item = { size: number; modifiedTime: number | null; mimeType: string };
+type Item = MediaFile & { mimeType: string; mediaLayout: string | null };
 type ByteRange = { start: number; end: number };
 
 // The bytes of a file for `/api/stream`. An MP4 whose `moov` follows its media data is served as
@@ -41,10 +30,9 @@ export async function streamMedia(
   env: Env,
 ): Promise<Response> {
   const item = await indexedItem(driveIdx, fileId, env);
-  if (!item || !MOOV_MIME_TYPES.has(item.mimeType)) return proxy(driveIdx, fileId, range, env);
+  if (!item || !MOOV_TYPES.has(item.mimeType)) return proxy(driveIdx, fileId, range, env);
 
-  const key = `media:${driveIdx}:${fileId}:${item.modifiedTime ?? 0}:${item.size}`;
-  const { layout, moov: probedMoov } = await cachedLayout(key, driveIdx, fileId, item.size, env);
+  const { layout, moov: probedMoov } = await layoutOf(item, env);
   if (layout.kind === "passthrough") return proxy(driveIdx, fileId, range, env);
 
   const wanted = parseRange(range, item.size);
@@ -62,7 +50,7 @@ export async function streamMedia(
   const moov =
     probedMoov || !parts.some((part) => part.from === "moov")
       ? null
-      : readRange(driveIdx, fileId, layout.moovStart, layout.moovStart + layout.moovSize - 1, env);
+      : readRange(item, layout.moovStart, layout.moovStart + layout.moovSize - 1, env);
   const sources = parts.map((part) =>
     part.from === "file"
       ? fetchFileMedia(
@@ -126,61 +114,29 @@ async function indexedItem(driveIdx: number, fileId: string, env: Env): Promise<
     reader(env.DB),
     db
       .selectFrom("driveItems")
-      .select(["size", "modifiedTime", "mimeType"])
+      .select(["id", "size", "modifiedTime", "mimeType", "mediaLayout"])
       .where("driveIdx", "=", driveIdx)
       .where("id", "=", fileId),
   );
-  return row && row.size ? { ...row, size: row.size } : null;
+  return row && row.size ? { ...row, driveIdx, size: row.size } : null;
 }
 
-// The key names the file's size and modification time, so an edited file is probed again. Only a
-// fresh probe carries the patched `moov`; a cached layout is the layout alone.
-async function cachedLayout(
-  key: string,
-  driveIdx: number,
-  fileId: string,
-  size: number,
-  env: Env,
-): Promise<Probe> {
-  const memo = layoutMemo.get(key) ?? (await env.KV.get<MediaLayout>(key, "json"));
-  if (memo) {
-    remember(key, memo);
-    return { layout: memo };
-  }
+// The layout the row holds, or else a probe of the file, which the row then keeps. The row resets
+// it when the file's size, modification time or type changes. Only a fresh probe carries the
+// patched `moov`.
+async function layoutOf(item: Item, env: Env): Promise<Probe> {
+  const stored = parseLayout(item.mediaLayout);
+  if (stored && stored.kind !== "unknown") return { layout: stored };
 
   let probe: Probe;
   try {
-    probe = await probeLayout((start, end) => readRange(driveIdx, fileId, start, end, env), size);
+    probe = await probeFile(item, env);
   } catch {
-    // A failed read is not a fact about the file, so nothing is cached.
+    // A failed read is not a fact about the file, so nothing is stored.
     return { layout: { kind: "passthrough" } };
   }
-  await env.KV.put(key, JSON.stringify(probe.layout), {
-    expirationTtl: LAYOUT_TTL_SECONDS,
-  }).catch(() => {});
-  remember(key, probe.layout);
+  await storeLayout(item, probe.layout, env).catch(() => {});
   return probe;
-}
-
-function remember(key: string, layout: MediaLayout): void {
-  layoutMemo.delete(key);
-  if (layoutMemo.size >= LAYOUT_MEMO_SIZE) layoutMemo.delete(layoutMemo.keys().next().value!);
-  layoutMemo.set(key, layout);
-}
-
-async function readRange(
-  driveIdx: number,
-  fileId: string,
-  start: number,
-  end: number,
-  env: Env,
-): Promise<Uint8Array> {
-  const res = await fetchFileMedia(driveIdx, fileId, env, `bytes=${start}-${end}`);
-  if (res.status !== 206) {
-    void res.body?.cancel();
-    throw new Error(`Drive answered ${res.status} to a range read`);
-  }
-  return new Uint8Array(await res.arrayBuffer());
 }
 
 // One `bytes=` range of a file of `size` bytes. Null asks for the whole file, as does a header

@@ -1,5 +1,6 @@
 import { defineQueue } from "void";
 import { queues } from "void/queues";
+import { layoutsStep } from "#src/services/media-layouts";
 import { crawlStep, startCrawl, type CrawlMessage } from "#src/services/sync-crawl";
 import { subtreeStep } from "#src/services/sync-subtree";
 
@@ -29,7 +30,9 @@ export default defineQueue<CrawlMessage>(async (batch, env) => {
           ? await startCrawl(body.driveIdx, env)
           : body.type === "step"
             ? await crawlStep(body, env)
-            : null;
+            : body.type === "layouts"
+              ? await layoutsStep(body, env)
+              : null;
 
       if (next) {
         await queues.crawl.send(next);
