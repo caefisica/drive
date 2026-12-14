@@ -388,13 +388,14 @@ describe("page loaders", () => {
     });
   });
 
-  it("offer an export for a Docs file and none for a Form", async () => {
+  it("offer an export and a PDF preview for a Docs file and neither for a Form", async () => {
     const doc = await pageOf(await render(pathApp, "/0/docs/notes"));
     const form = await pageOf(await render(pathApp, "/0/docs/survey"));
 
     expect(doc).toMatchObject({ type: "file", exportExt: ".docx" });
     expect(doc.exportUrl).toMatch(/^\/api\/export\/notes\?d=0&t=/);
-    expect(form).toMatchObject({ type: "file", exportUrl: null, exportExt: "" });
+    expect(doc.previewUrl).toBe(String(doc.exportUrl) + "&as=pdf");
+    expect(form).toMatchObject({ type: "file", exportUrl: null, exportExt: "", previewUrl: null });
   });
 
   it("highlight a code file and render a Markdown file", async () => {

@@ -20,18 +20,27 @@ export const GET = defineHandler(async (c) => {
     return c.json({ error: "forbidden" }, 403);
   }
 
-  const exported = await exportWorkspaceFile(driveIdx, fileId, c.env);
+  const format = c.req.query("as") === "pdf" ? "pdf" : "office";
+  const exported = await exportWorkspaceFile(driveIdx, fileId, c.env, format);
   if (exported.status !== "ok") {
     const { error, status } = FAILURES[exported.status];
     return c.json({ error }, status);
   }
 
+  const disposition = format === "pdf" ? "inline" : "attachment";
   return new Response(exported.body, {
     status: 200,
     headers: {
       "Content-Type": exported.mimeType,
-      "Content-Disposition": `attachment; filename="${exported.name}${exported.extension}"`,
+      "Content-Disposition": contentDisposition(disposition, exported.name + exported.extension),
       "Cache-Control": "private, max-age=3600",
     },
   });
 });
+
+// A header value holds only Latin-1, so the full name travels percent-encoded (RFC 6266), with
+// an ASCII copy for clients that read only `filename`.
+function contentDisposition(type: "inline" | "attachment", filename: string): string {
+  const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}

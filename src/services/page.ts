@@ -2,7 +2,11 @@ import type { CloudEnv } from "void";
 
 import { getDrive, getDrives, parseDriveIdx, summarizeDrive } from "#src/config";
 import { getFileKind, type FileKind } from "#src/file-kind";
-import { isWorkspaceFile, WORKSPACE_EXTENSION } from "#src/integrations/google-drive";
+import {
+  hasPdfPreview,
+  isWorkspaceFile,
+  WORKSPACE_EXTENSION,
+} from "#src/integrations/google-drive";
 import { signStreamToken } from "#src/services/crypto";
 import { firstLockedFolder, getUnlockedFolders } from "#src/services/folder-access";
 import { readPath, type ListedFile } from "#src/services/listing";
@@ -121,6 +125,7 @@ export async function loadPage(
     streamUrl: `/api/stream/${finalId}${query}`,
     exportUrl: isWorkspaceFile(file.mimeType) ? `/api/export/${finalId}${query}` : null,
     exportExt: WORKSPACE_EXTENSION[file.mimeType] ?? "",
+    previewUrl: hasPdfPreview(file.mimeType) ? `/api/export/${finalId}${query}&as=pdf` : null,
     renderedHtml,
   };
 }

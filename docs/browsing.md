@@ -43,15 +43,16 @@ sibling shares keeps its plain name.
 
 The viewer follows the file's MIME type.
 
-| MIME type                                             | Viewer                                                                |
-| ----------------------------------------------------- | --------------------------------------------------------------------- |
-| `video/*`, `audio/*`                                  | Player. The stream answers `Range` requests, so seeking works.        |
-| `image/*`                                             | Image, fitted to the screen. A click shows it at full size.           |
-| `application/pdf`                                     | PDF viewer at 768 px or wider with a mouse, else an "Abrir PDF" link. |
-| `text/markdown`, `text/x-markdown`                    | Rendered Markdown. Raw HTML inside it is escaped.                     |
-| other `text/*`, `application/json`, `application/xml` | Highlighted code. The language comes from the file extension.         |
-| Google Docs, Sheets, Slides, Drawings                 | An export button: `.docx`, `.xlsx`, `.pptx`, `.svg`.                  |
-| anything else                                         | The file name and a download button.                                  |
+| MIME type                                             | Viewer                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| `video/*`, `audio/*`                                  | Player. The stream answers `Range` requests, so seeking works.            |
+| `image/*`                                             | Image, fitted to the screen. A click shows it at full size.               |
+| `application/pdf`                                     | PDF viewer at 768 px or wider with a mouse, else an "Abrir PDF" link.     |
+| `text/markdown`, `text/x-markdown`                    | Rendered Markdown. Raw HTML inside it is escaped.                         |
+| other `text/*`, `application/json`, `application/xml` | Highlighted code. The language comes from the file extension.             |
+| Google Docs, Sheets, Slides                           | The PDF viewer on a PDF export, and a `.docx`, `.xlsx` or `.pptx` button. |
+| Google Drawings                                       | A `.svg` export button.                                                   |
+| anything else                                         | The file name and a download button.                                      |
 
 The player keeps each file's position in the browser's `localStorage` and starts
 there on the next visit. A position within 10 seconds of either end is not kept.
@@ -59,6 +60,9 @@ there on the next visit. A position within 10 seconds of either end is not kept.
 Under the viewer, "Anterior" and "Siguiente" open the previous and next file of
 the same kind in the folder, in listing order, and the left and right arrow keys
 do the same. A focused player or text field keeps its own arrow keys.
+
+Drive exports files up to 10 MB. A larger file shows an error in the viewer, and
+its export button fails the same way.
 
 Stream and export links expire at the end of the next whole hour. See
 [Folder passwords](folder-passwords.md#signed-links).

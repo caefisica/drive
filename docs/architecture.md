@@ -48,7 +48,7 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
 | `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
 | `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
-| `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file.                                                                                                      |
+| `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file. `as=pdf` serves a PDF inline for the viewer.                                                         |
 | `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
 | `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |

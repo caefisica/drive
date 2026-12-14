@@ -68,6 +68,13 @@ const details = computed(() =>
       :name="page.file.name"
     />
 
+    <PdfView
+      v-else-if="page.previewUrl"
+      :key="page.file.id"
+      :src="page.previewUrl"
+      :name="page.file.name"
+    />
+
     <div
       v-else-if="kind === 'code' && page.renderedHtml"
       v-html="page.renderedHtml"
