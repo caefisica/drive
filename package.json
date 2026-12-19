@@ -24,21 +24,21 @@
     "release:app": "vp exec void deploy"
   },
   "dependencies": {
-    "@void/vue": "^1.14.0",
+    "@void/vue": "^1.18.1",
     "drizzle-orm": "^0.45.4",
     "hono": "4.13.24",
-    "kysely": "^0.29.9",
-    "markdown-it": "^15.0.3",
+    "kysely": "^0.29.10",
+    "markdown-it": "^15.1.1",
     "shiki": "^4.6.1",
     "unocss": "^66.14.0",
-    "vite-plus": "^1.10.0",
-    "void": "^1.14.0",
-    "vue": "^3.5.47"
+    "vite-plus": "^1.11.1",
+    "void": "^1.18.1",
+    "vue": "^3.5.48"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "^1.2.165",
-    "miniflare": "5.20261207.1",
-    "typescript": "^7.0.2"
+    "@iconify-json/lucide": "^1.2.168",
+    "miniflare": "5.20261216.0",
+    "typescript": "^7.1.2"
   },
   "packageManager": "bun@1.4.4"
 }
