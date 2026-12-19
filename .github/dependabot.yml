@@ -7,6 +7,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # Void depends on Hono 4 and owns the app's router. A second, newer Hono beside it splits the
+    # HTTPException class. Take Hono 5 when Void moves to it.
+    ignore:
+      - dependency-name: hono
+        update-types:
+          - version-update:semver-major
     groups:
       minor-and-patch:
         update-types:
