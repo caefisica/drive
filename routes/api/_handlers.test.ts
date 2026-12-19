@@ -42,12 +42,14 @@ beforeAll(async () => {
   const exported = await import("./export/[fileId]");
   const unlock = await import("./unlock");
   const webhook = await import("./webhook/[driveIdx]");
+  const robots = await import("../robots.txt");
 
   app = new Hono<CloudEnv>()
     .post("/api/webhook/:driveIdx", async (c) => (await webhook.POST(c)) as Response)
     .get("/api/stream/:fileId", async (c) => (await stream.GET(c)) as Response)
     .get("/api/export/:fileId", async (c) => (await exported.GET(c)) as Response)
-    .post("/api/unlock", async (c) => (await unlock.POST(c)) as Response);
+    .post("/api/unlock", async (c) => (await unlock.POST(c)) as Response)
+    .get("/robots.txt", async (c) => (await robots.GET(c)) as Response);
 });
 
 afterEach(() => {
@@ -66,6 +68,18 @@ function stubGoogle() {
   });
   vi.stubGlobal("fetch", upstream);
 }
+
+describe("GET /robots.txt", () => {
+  it("shuts out AI crawlers and keeps the API away from every crawler", async () => {
+    const response = await request("/robots.txt");
+    const body = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(body).toContain("User-agent: GPTBot");
+    expect(body).toContain("User-agent: ClaudeBot");
+    expect(body).toMatch(/Disallow: \/\n\nUser-agent: \*\nDisallow: \/api\//);
+  });
+});
 
 describe.each(["stream", "export"])("GET /api/%s/:fileId", (route) => {
   it.each([

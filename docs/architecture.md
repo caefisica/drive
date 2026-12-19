@@ -53,6 +53,7 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file. `as=pdf` serves a PDF inline for the viewer.                                                         |
 | `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
 | `routes/id/[fileId].ts`               | Redirects a Drive ID to the path `fileLink` reads from the file's chain, or to Google. The lookup is in `src/services/file-link.ts`.                        |
+| `routes/robots.txt.ts`                | Serves `/robots.txt`: AI crawlers are shut out, and every crawler stays off `/api/`. Their crawls of folder pages used most of the D1 row reads.            |
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
 | `routes/api/webhook/[driveIdx].ts`    | Receives Drive change notifications and calls `syncDrive`.                                                                                                  |
 | `crons/sync.ts`                       | Calls `syncDrive` for every drive on a schedule, then queues a layouts pass for a drive with MP4s that have no layout.                                      |
