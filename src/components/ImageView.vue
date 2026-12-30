@@ -9,23 +9,71 @@ const zoomed = ref(false);
 </script>
 
 <template>
-  <div
-    class="flex overflow-auto rounded-xl border border-border bg-bg-subtle"
-    :class="zoomed ? 'max-h-[85vh]' : 'justify-center'"
-  >
+  <div :class="['image-view', zoomed ? 'image-view--zoomed' : 'image-view--fitted']">
     <button
       type="button"
       :aria-pressed="zoomed"
       :aria-label="zoomed ? 'Ajustar a la pantalla' : 'Ver a tamaño real'"
-      :class="zoomed ? 'cursor-zoom-out shrink-0' : 'cursor-zoom-in'"
+      :class="['image-toggle', zoomed ? 'image-toggle--zoomed' : 'image-toggle--fitted']"
       @click="zoomed = !zoomed"
     >
       <img
         :src="src"
         :alt="name"
-        class="block"
-        :class="zoomed ? 'max-w-none' : 'max-w-full max-h-[75vh] object-contain'"
+        :class="['image-file', zoomed ? 'image-file--zoomed' : 'image-file--fitted']"
       />
     </button>
   </div>
 </template>
+
+<style scoped>
+.image-view {
+  display: flex;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-subtle);
+}
+
+.image-view--fitted {
+  justify-content: center;
+}
+
+.image-view--zoomed {
+  max-height: 85vh;
+}
+
+.image-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.image-toggle--fitted {
+  cursor: zoom-in;
+}
+
+.image-toggle--zoomed {
+  flex: none;
+  cursor: zoom-out;
+}
+
+.image-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.image-file {
+  display: block;
+}
+
+.image-file--fitted {
+  max-width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+}
+
+.image-file--zoomed {
+  max-width: none;
+}
+</style>

@@ -3,12 +3,14 @@ import { computed } from "vue";
 import { formatDate, formatSize } from "#src/format";
 import { KIND_DISPLAY } from "#src/kind-display";
 import type { FilePage } from "#src/services/page";
+import ActionControl from "#src/components/ActionControl.vue";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
 import CopyLinkButton from "#src/components/CopyLinkButton.vue";
 import FileNav from "#src/components/FileNav.vue";
 import ImageView from "#src/components/ImageView.vue";
 import MediaPlayer from "#src/components/MediaPlayer.vue";
 import OfficeView from "#src/components/OfficeView.vue";
+import PageHeader from "#src/components/PageHeader.vue";
 import PdfView from "#src/components/PdfView.vue";
 
 const props = defineProps<{ page: FilePage }>();
@@ -27,27 +29,25 @@ const details = computed(() =>
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <header class="flex flex-col gap-3">
-      <BreadcrumbNav :drive="page.drive" :segments="page.segments" :last-is-current="false" />
-      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-3">
-        <div class="flex flex-col gap-1 min-w-0 flex-1 basis-64">
-          <h1 class="text-lg font-bold text-fg break-words">{{ page.file.name }}</h1>
-          <p v-if="details" class="text-sm text-fg-muted tabular-nums">{{ details }}</p>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <CopyLinkButton :drive-idx="page.driveIdx" :file-id="page.shareId" />
-          <a v-if="page.exportUrl" :href="page.exportUrl" class="btn min-h-11 shrink-0">
-            <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
-            Descargar {{ page.exportExt }}
-          </a>
-          <a v-else :href="page.streamUrl" :download="page.file.name" class="btn min-h-11 shrink-0">
-            <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
-            Descargar
-          </a>
-        </div>
-      </div>
-    </header>
+  <div class="file-view">
+    <PageHeader>
+      <template #breadcrumb>
+        <BreadcrumbNav :drive="page.drive" :segments="page.segments" />
+      </template>
+      {{ page.file.name }}
+      <template v-if="details" #details>{{ details }}</template>
+      <template #actions>
+        <CopyLinkButton :drive-idx="page.driveIdx" :file-id="page.shareId" />
+        <ActionControl v-if="page.exportUrl" :href="page.exportUrl" reload-document>
+          <span class="i-lucide:download" aria-hidden="true" />
+          Descargar {{ page.exportExt }}
+        </ActionControl>
+        <ActionControl v-else :href="page.streamUrl" :download="page.file.name">
+          <span class="i-lucide:download" aria-hidden="true" />
+          Descargar
+        </ActionControl>
+      </template>
+    </PageHeader>
 
     <!-- Keyed by file: moving to a neighbour reuses this view, and a viewer keeps per-file state. -->
     <MediaPlayer
@@ -91,23 +91,90 @@ const details = computed(() =>
     <div
       v-else-if="kind === 'code' && page.renderedHtml"
       v-html="page.renderedHtml"
-      class="overflow-auto rounded-xl border border-border"
+      class="file-code"
     />
 
     <div
       v-else-if="kind === 'markdown' && page.renderedHtml"
       v-html="page.renderedHtml"
-      class="prose dark:prose-invert max-w-none rounded-xl border border-border bg-bg-subtle p-6"
+      class="file-markdown prose dark:prose-invert"
     />
 
-    <div v-else class="flex flex-col items-center gap-4 py-16 text-center">
-      <span class="i-lucide:file w-16 h-16 text-fg-subtle" aria-hidden="true" />
-      <p v-if="kind === 'office'" class="text-sm text-fg-muted">
+    <div v-else class="file-empty">
+      <span class="i-lucide:file file-empty-icon" aria-hidden="true" />
+      <p v-if="kind === 'office'">
         Este archivo es muy grande para la vista previa. Descárgalo para abrirlo.
       </p>
-      <p v-else class="text-sm text-fg-muted">Este archivo no tiene vista previa.</p>
+      <p v-else>Este archivo no tiene vista previa.</p>
     </div>
 
     <FileNav :nav="page.neighbours" />
   </div>
 </template>
+
+<style scoped>
+.file-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.file-code {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.file-code :deep(.shiki) {
+  overflow-x: auto;
+  padding: 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+
+.file-code :deep(.shiki code) {
+  font-family: var(--font-mono);
+}
+
+.file-markdown {
+  max-width: none;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-subtle);
+}
+
+.file-markdown :deep(h1),
+.file-markdown :deep(h2),
+.file-markdown :deep(h3),
+.file-markdown :deep(h4),
+.file-markdown :deep(h5),
+.file-markdown :deep(h6),
+.file-markdown :deep(code),
+.file-markdown :deep(pre) {
+  font-family: var(--font-mono);
+}
+
+.file-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 4rem;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.file-empty p {
+  margin: 0;
+}
+
+.file-empty-icon {
+  width: 4rem;
+  height: 4rem;
+  color: var(--fg-subtle);
+}
+</style>

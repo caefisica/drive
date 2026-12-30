@@ -335,7 +335,13 @@ const startLabel = computed(() => {
 </script>
 
 <template>
-  <div :class="['flex flex-col', embed ? isVideo && 'h-full' : 'gap-3']">
+  <div
+    :class="[
+      'media-player',
+      embed && isVideo && 'media-player--fill',
+      !embed && 'media-player--spaced',
+    ]"
+  >
     <div
       ref="root"
       :class="['player', isVideo ? 'player-video' : 'player-audio', embed && 'player-embed']"
@@ -377,8 +383,8 @@ const startLabel = computed(() => {
       <template v-if="enhanced">
         <div v-if="isVideo" class="player-shade" />
         <a v-if="embed" class="player-title" :href="embed.pageUrl" target="_blank" rel="noopener">
-          <span class="truncate">{{ name }}</span>
-          <span class="i-lucide:external-link shrink-0" aria-hidden="true" />
+          <span class="player-title-name">{{ name }}</span>
+          <span class="i-lucide:external-link player-title-icon" aria-hidden="true" />
         </a>
         <span v-if="isVideo && waiting && playing" class="player-spinner" aria-hidden="true" />
 
@@ -494,14 +500,14 @@ const startLabel = computed(() => {
       </template>
     </div>
 
-    <p v-if="failed" role="alert" :class="['text-sm text-fg-muted', embed && 'px-3 py-2']">
+    <p v-if="failed" role="alert" :class="['player-message', embed && 'player-message--embed']">
       Este navegador no puede reproducir el archivo.
-      <a :href="src" :download="name" class="text-accent underline">Descárgalo</a> para verlo en tu
+      <a :href="src" :download="name" class="player-message-link">Descárgalo</a> para verlo en tu
       equipo.
     </p>
-    <p v-else-if="slow" role="status" :class="['text-sm text-fg-muted', embed && 'px-3 py-2']">
+    <p v-else-if="slow" role="status" :class="['player-message', embed && 'player-message--embed']">
       {{ noun }} tarda en cargar desde Google Drive. Puedes esperar o
-      <a :href="src" :download="name" class="text-accent underline">descargarlo</a>.
+      <a :href="src" :download="name" class="player-message-link">descargarlo</a>.
     </p>
   </div>
 </template>
@@ -511,12 +517,26 @@ const startLabel = computed(() => {
  * A video's controls float over a shade at its bottom and slide away after two idle seconds while
  * it plays. An audio file gets the same controls as a bar in the page's colours.
  */
+.media-player {
+  display: flex;
+  flex-direction: column;
+}
+
+.media-player--fill {
+  height: 100%;
+}
+
+.media-player--spaced {
+  gap: 0.75rem;
+}
+
 .player {
   position: relative;
   border: 1px solid var(--border);
   border-radius: 0.75rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 400;
   outline: none;
 }
 
@@ -599,7 +619,7 @@ const startLabel = computed(() => {
   inset: 0;
   display: flex;
   align-items: flex-end;
-  gap: 0.625rem;
+  gap: 0.75rem;
   padding: 1rem;
   border: 0;
   background: linear-gradient(to top, #0009, transparent 50%);
@@ -675,7 +695,7 @@ const startLabel = computed(() => {
 .player-title {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.5rem;
   max-width: 100%;
   color: inherit;
   text-decoration: none;
@@ -685,10 +705,21 @@ const startLabel = computed(() => {
   text-decoration: underline;
 }
 
+.player-title-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-title-icon {
+  flex: none;
+}
+
 .player-video .player-title {
   position: absolute;
   inset: 0 0 auto;
-  padding: 0.625rem 0.75rem 1.5rem;
+  padding: 0.75rem 0.75rem 1.5rem;
   background: linear-gradient(to bottom, #0008, transparent);
   transition: opacity 250ms ease-out;
 }
@@ -704,8 +735,8 @@ const startLabel = computed(() => {
 
 @container player (width <= 40rem) {
   .player-video .player-controls {
-    inset: auto 0 0.625rem;
-    gap: 0.375rem;
+    inset: auto 0 0.75rem;
+    gap: 0.5rem;
     padding: 0 0.75rem;
   }
 
@@ -727,7 +758,7 @@ const startLabel = computed(() => {
   flex: none;
   align-items: center;
   justify-content: center;
-  height: 2rem;
+  height: 2.25rem;
   border: 0;
   border-radius: 9999px;
   background: transparent;
@@ -752,13 +783,13 @@ const startLabel = computed(() => {
 }
 
 .player-button {
-  width: 2rem;
+  width: 2.25rem;
   font-size: 1rem;
 }
 
 .player-rate {
   width: 3.25rem;
-  padding: 0 0.375rem;
+  padding: 0 0.5rem;
   border-radius: 0.5rem;
   font: inherit;
   text-align: center;
@@ -771,6 +802,17 @@ const startLabel = computed(() => {
   color: var(--fg);
 }
 
+@media (pointer: coarse) {
+  .player-button,
+  .player-rate {
+    height: 2.75rem;
+  }
+
+  .player-button {
+    width: 2.75rem;
+  }
+}
+
 /* The volume rises above its button on hover or focus; the ::before bridges the gap between them. */
 .player-sound {
   position: relative;
@@ -781,7 +823,7 @@ const startLabel = computed(() => {
   bottom: calc(100% + 0.5rem);
   left: 50%;
   z-index: 1;
-  padding: 0.75rem 0.875rem;
+  padding: 0.75rem;
   border-radius: 0.5rem;
   background: var(--hover);
   backdrop-filter: blur(8px);
@@ -933,7 +975,25 @@ const startLabel = computed(() => {
 
 .player-preview-time b {
   color: var(--fill);
-  font-weight: 500;
+  font-weight: 700;
+}
+
+.player-message {
+  margin-top: 0;
+  color: var(--fg-muted);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.player-message--embed {
+  padding: 0.5rem 0.75rem;
+  margin-top: 0;
+}
+
+.player-message-link {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 @media (prefers-reduced-motion: reduce) {

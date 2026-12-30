@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { DirectoryPage } from "#src/services/page";
-import FileGrid from "#src/components/FileGrid.vue";
+import ActionControl from "#src/components/ActionControl.vue";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
 import CopyLinkButton from "#src/components/CopyLinkButton.vue";
-import { urlPath } from "#src/url-names";
+import FileGrid from "#src/components/FileGrid.vue";
+import ListPanel from "#src/components/ListPanel.vue";
+import PageHeader from "#src/components/PageHeader.vue";
+import TextField from "#src/components/TextField.vue";
+import { parseUrlName, urlPath } from "#src/url-names";
 
 const props = defineProps<{ page: DirectoryPage }>();
 
@@ -15,7 +19,10 @@ type Item = DirectoryPage["items"][number];
 
 const hrefFor = (item: Item) =>
   urlPath(props.page.drive.id, [...props.page.segments, item.urlName], item.kind === "folder");
-const title = computed(() => props.page.segments.at(-1) ?? props.page.drive.name);
+const title = computed(() => {
+  const current = props.page.segments.at(-1);
+  return current ? parseUrlName(current).name : props.page.drive.name;
+});
 const count = computed(() => {
   const n = props.page.items.length;
   return n === 1 ? "1 elemento" : `${n} elementos`;
@@ -38,48 +45,49 @@ const shown = computed(() => {
 </script>
 
 <template>
-  <h1 class="sr-only">{{ title }}</h1>
+  <div class="directory-view">
+    <PageHeader>
+      <template v-if="page.segments.length > 0" #breadcrumb>
+        <BreadcrumbNav :drive="page.drive" :segments="page.segments.slice(0, -1)" />
+      </template>
+      {{ title }}
+      <template #details>{{ count }}</template>
+      <template #actions>
+        <CopyLinkButton :drive-idx="page.driveIdx" :file-id="page.shareId" />
+        <ActionControl
+          v-if="page.contributeUrl"
+          :href="page.contributeUrl"
+          target="_blank"
+          rel="noopener"
+        >
+          <span class="i-lucide:upload" aria-hidden="true" />
+          Aportar
+        </ActionControl>
+      </template>
+    </PageHeader>
 
-  <div class="flex flex-col gap-4">
-    <div class="flex items-center gap-3 min-h-8">
-      <BreadcrumbNav class="flex-1" :drive="page.drive" :segments="page.segments" last-is-current />
-      <span class="hidden sm:inline text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
-      <CopyLinkButton :drive-idx="page.driveIdx" :file-id="page.shareId" />
-      <a
-        v-if="page.contributeUrl"
-        :href="page.contributeUrl"
-        target="_blank"
-        rel="noopener"
-        aria-label="Aportar material"
-        title="Aportar material"
-        class="btn shrink-0 min-h-11 min-w-11 px-2 sm:px-2.5 text-xs"
-      >
-        <span class="i-lucide:upload w-3.5 h-3.5" aria-hidden="true" />
-        <span class="hidden sm:inline">Aportar</span>
-      </a>
-    </div>
-
-    <input
+    <TextField
       v-if="page.items.length > FILTER_FROM"
       v-model="filter"
+      label="Filtrar esta carpeta"
       type="search"
-      aria-label="Filtrar esta carpeta"
-      placeholder="Filtrar esta carpeta"
-      class="field px-3 py-2"
+      placeholder="Escribe para filtrar"
     />
 
-    <div class="table-shell">
-      <div class="table-head-row">
-        <span class="w-4 shrink-0" />
-        <span>Nombre</span>
-        <span class="hidden sm:block text-right shrink-0">Tamaño</span>
-        <span class="hidden md:block text-right shrink-0">Modificado</span>
-      </div>
+    <ListPanel>
       <FileGrid
         :items="shown"
         :href-for="hrefFor"
         :empty="filter ? 'Ningún elemento coincide con el filtro.' : 'Carpeta vacía'"
       />
-    </div>
+    </ListPanel>
   </div>
 </template>
+
+<style scoped>
+.directory-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+</style>

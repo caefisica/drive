@@ -15,9 +15,23 @@ const isDeck = computed(
     :src="src"
     :title="name"
     allowfullscreen
-    :class="[
-      'w-full rounded-xl border border-border bg-white',
-      isDeck ? 'aspect-[16/10]' : 'h-[80vh]',
-    ]"
+    :class="['office-frame', isDeck ? 'office-frame--deck' : 'office-frame--document']"
   />
 </template>
+
+<style scoped>
+.office-frame {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: white;
+}
+
+.office-frame--deck {
+  aspect-ratio: 16 / 10;
+}
+
+.office-frame--document {
+  height: 80vh;
+}
+</style>

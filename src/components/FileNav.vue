@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Link, useRouter } from "@void/vue";
+import { useRouter } from "@void/vue";
 import { onBeforeUnmount, onMounted } from "vue";
+import ActionControl from "#src/components/ActionControl.vue";
 import type { FilePage } from "#src/services/page";
 
 const props = defineProps<{ nav: FilePage["neighbours"] }>();
@@ -34,32 +35,70 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <template>
-  <nav
-    v-if="nav.total > 1"
-    aria-label="Archivos de la carpeta"
-    class="grid grid-cols-[1fr_auto_1fr] items-center gap-3"
-  >
-    <Link
+  <nav v-if="nav.total > 1" aria-label="Archivos de la carpeta" class="file-nav">
+    <ActionControl
       v-if="nav.previous"
       :href="nav.previous.href"
       :title="nav.previous.name"
-      class="btn justify-self-start min-w-0 max-w-full"
+      class="file-nav-link file-nav-previous"
     >
-      <span class="i-lucide:chevron-left w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      <span class="truncate">Anterior</span>
-    </Link>
-    <span v-else />
+      <span class="i-lucide:chevron-left" aria-hidden="true" />
+      <span class="file-nav-label">Anterior</span>
+    </ActionControl>
 
-    <span class="text-xs text-fg-muted tabular-nums">{{ nav.position }} de {{ nav.total }}</span>
+    <span class="file-nav-position">{{ nav.position }} de {{ nav.total }}</span>
 
-    <Link
+    <ActionControl
       v-if="nav.next"
       :href="nav.next.href"
       :title="nav.next.name"
-      class="btn justify-self-end min-w-0 max-w-full"
+      class="file-nav-link file-nav-next"
     >
-      <span class="truncate">Siguiente</span>
-      <span class="i-lucide:chevron-right w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-    </Link>
+      <span class="file-nav-label">Siguiente</span>
+      <span class="i-lucide:chevron-right" aria-hidden="true" />
+    </ActionControl>
   </nav>
 </template>
+
+<style scoped>
+.file-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.file-nav-link {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.file-nav-previous {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+}
+
+.file-nav-next {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.file-nav-label {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-nav-position {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+</style>

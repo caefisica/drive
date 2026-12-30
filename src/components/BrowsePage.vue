@@ -9,8 +9,9 @@ defineProps<{ page: ShownPage }>();
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="browse-page">
     <DriveTabs :drives="page.drives" :drive-idx="page.driveIdx" />
+
     <PasswordGate
       v-if="page.type === 'locked'"
       :drive-idx="page.driveIdx"
@@ -21,3 +22,11 @@ defineProps<{ page: ShownPage }>();
     <FileView v-else :page="page" />
   </div>
 </template>
+
+<style scoped>
+.browse-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+</style>

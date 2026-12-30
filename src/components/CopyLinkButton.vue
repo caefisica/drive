@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import ActionControl from "#src/components/ActionControl.vue";
 import { isShareCode } from "#src/share-code";
 
 const props = defineProps<{ driveIdx: number; fileId: string | null }>();
@@ -123,25 +124,31 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button
-    type="button"
-    class="btn min-h-11 min-w-11 shrink-0"
-    :aria-label="action"
-    @click="copyLink"
-  >
+  <ActionControl type="button" :aria-label="action" @click="copyLink">
     <span
       v-if="state === 'working'"
-      class="i-lucide:loader-circle w-3.5 h-3.5 animate-spin"
+      class="i-lucide:loader-circle action-spinner"
       aria-hidden="true"
     />
-    <span v-else-if="state === 'copied'" class="i-lucide:check w-3.5 h-3.5" aria-hidden="true" />
-    <span
-      v-else-if="state === 'error'"
-      class="i-lucide:rotate-ccw w-3.5 h-3.5"
-      aria-hidden="true"
-    />
-    <span v-else class="i-lucide:link w-3.5 h-3.5" aria-hidden="true" />
+    <span v-else-if="state === 'copied'" class="i-lucide:check" aria-hidden="true" />
+    <span v-else-if="state === 'error'" class="i-lucide:rotate-ccw" aria-hidden="true" />
+    <span v-else class="i-lucide:link" aria-hidden="true" />
     <span>{{ label }}</span>
-    <span aria-live="polite" class="sr-only">{{ announcement }}</span>
-  </button>
+    <span aria-live="polite" class="copy-link-status">{{ announcement }}</span>
+  </ActionControl>
 </template>
+
+<style scoped>
+.copy-link-status {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+</style>

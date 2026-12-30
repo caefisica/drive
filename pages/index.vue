@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import type { Props } from "./index.server";
 import BrowsePage from "#src/components/BrowsePage.vue";
+import StatusState from "#src/components/StatusState.vue";
 
 defineProps<Props>();
 </script>
 
 <template>
   <BrowsePage v-if="page" :page="page" />
-  <div v-else class="flex flex-col items-center justify-center py-24 gap-4 text-center">
-    <span class="i-lucide:settings w-12 h-12 text-fg-subtle" aria-hidden="true" />
-    <h1 class="text-xl font-mono text-fg">Sin drives configurados</h1>
-    <p class="text-sm text-fg-muted max-w-sm">
-      Define la variable <code class="font-mono text-accent">DRIVES</code> con la lista de drives en
+  <StatusState v-else icon="i-lucide:settings" title="Sin drives configurados">
+    <p>
+      Define la variable <code class="missing-drives-code">DRIVES</code> con la lista de drives en
       JSON.
     </p>
-  </div>
+  </StatusState>
 </template>
+
+<style scoped>
+.missing-drives-code {
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+</style>

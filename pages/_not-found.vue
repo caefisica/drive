@@ -1,10 +1,13 @@
+<script setup lang="ts">
+import ActionControl from "#src/components/ActionControl.vue";
+import StatusState from "#src/components/StatusState.vue";
+</script>
+
 <template>
-  <div class="flex flex-col items-center gap-4 py-24 text-center">
-    <span class="i-lucide:folder-x w-12 h-12 text-fg-subtle" aria-hidden="true" />
-    <h1 class="text-lg font-mono text-fg">No encontramos esta página</h1>
-    <p class="text-sm text-fg-muted max-w-sm">
-      El archivo o la carpeta pudo cambiar de nombre o de lugar. Búscalo por su nombre.
-    </p>
-    <a href="/" class="btn-accent">Volver al inicio</a>
-  </div>
+  <StatusState icon="i-lucide:folder-x" title="No encontramos esta página">
+    <p>El archivo o la carpeta pudo cambiar de nombre o de lugar. Búscalo por su nombre.</p>
+    <template #actions>
+      <ActionControl href="/" variant="accent">Volver al inicio</ActionControl>
+    </template>
+  </StatusState>
 </template>

@@ -58,7 +58,7 @@ describe("browse page", () => {
   ])("offers a folder filter above 50 items: $count", async ({ count, filter }) => {
     const html = await render(BrowsePage, { page: directory(["Libros"], count) });
 
-    expect(html.includes('placeholder="Filtrar esta carpeta"')).toBe(filter);
+    expect(html.includes('placeholder="Escribe para filtrar"')).toBe(filter);
   });
 
   it("shows the copy-link action and the contribute link only when a URL is configured", async () => {
@@ -67,19 +67,28 @@ describe("browse page", () => {
     const withUrl = await render(BrowsePage, { page: { ...directory([], 2), contributeUrl: url } });
 
     expect(without).toContain("Copiar enlace");
-    expect(without).not.toContain("Aportar material");
+    expect(without).not.toContain("Aportar");
     expect(withUrl).toContain(`href="${url}"`);
-    expect(withUrl).toContain("Aportar material");
+    expect(withUrl).toContain("Aportar");
   });
 
   it("shows size and date on a file row and neither on a folder row", async () => {
     const html = await render(BrowsePage, { page: directory(["Libros"], 2) });
-    const rows = html.split('class="table-body-row"').slice(1);
+    const rows = html.split('class="file-row"').slice(1);
 
     expect(rows[0]).toContain("Libros");
     expect(rows[0]).not.toMatch(/KB|2024/);
     expect(rows[1]).toContain("42.5 KB");
     expect(rows[1]).toContain("2024");
+  });
+
+  it("gives a folder a visible title and omits empty metadata columns", async () => {
+    const html = await render(BrowsePage, { page: directory([], 1) });
+
+    expect(html).toMatch(/<h1[^>]*>(?:<!--\[-->)?\s*BiblioteCAE\s*(?:<!--\]-->)?<\/h1>/);
+    expect(html).not.toContain("Tamaño");
+    expect(html).not.toContain("Modificado");
+    expect(html).not.toContain('aria-label="Ruta"');
   });
 
   it("keeps slashes inside their segments in breadcrumb and row links", async () => {

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import ActionControl from "#src/components/ActionControl.vue";
+import StatusState from "#src/components/StatusState.vue";
+import TextField from "#src/components/TextField.vue";
 
 const props = defineProps<{
   driveIdx: number;
@@ -19,7 +22,8 @@ const error = ref("");
 const loading = ref(false);
 
 async function submit() {
-  if (!password.value.trim()) return;
+  // A repeat submit inside one request is ignored; the control stays enabled and keeps focus.
+  if (loading.value || !password.value.trim()) return;
   loading.value = true;
   error.value = "";
 
@@ -45,32 +49,46 @@ async function submit() {
 </script>
 
 <template>
-  <div class="flex flex-col items-center justify-center py-24 gap-6">
-    <span class="i-lucide:lock w-12 h-12 text-fg-subtle" aria-hidden="true" />
-    <div class="flex flex-col items-center gap-2 text-center">
-      <h1 class="text-lg font-mono text-fg">Contraseña requerida</h1>
-      <p class="text-sm text-fg-muted">Esta carpeta está protegida.</p>
-    </div>
+  <StatusState icon="i-lucide:lock" title="Contraseña requerida">
+    <p>Esta carpeta está protegida.</p>
 
-    <form class="flex flex-col gap-3 w-full max-w-xs" @submit.prevent="submit">
-      <label for="folder-password" class="sr-only">Contraseña</label>
-      <input
-        id="folder-password"
+    <form class="password-form" @submit.prevent="submit">
+      <TextField
         v-model="password"
+        label="Contraseña"
         type="password"
-        placeholder="Contraseña"
         autocomplete="current-password"
-        class="field px-4 py-2.5"
-        :disabled="loading"
+        required
       />
-      <p v-if="error" role="alert" class="text-xs text-red-500 dark:text-red-400 font-mono">
-        {{ error }}
-      </p>
-      <button type="submit" class="btn-accent w-full justify-center" :disabled="loading">
-        <span v-if="loading" class="i-lucide:loader-circle w-4 h-4 animate-spin" />
-        <span v-else class="i-lucide:unlock w-4 h-4" />
+      <p v-if="error" role="alert" class="password-error">{{ error }}</p>
+      <ActionControl type="submit" variant="accent" class="password-submit">
+        <span v-if="loading" class="i-lucide:loader-circle action-spinner" aria-hidden="true" />
+        <span v-else class="i-lucide:unlock" aria-hidden="true" />
         {{ loading ? "Verificando..." : "Desbloquear" }}
-      </button>
+      </ActionControl>
     </form>
-  </div>
+  </StatusState>
 </template>
+
+<style scoped>
+.password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 18rem;
+  max-width: calc(100vw - 2rem);
+  margin-top: 0.5rem;
+  text-align: left;
+}
+
+.password-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.password-submit {
+  width: 100%;
+}
+</style>

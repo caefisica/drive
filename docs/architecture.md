@@ -54,7 +54,7 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `pages/index.*`, `pages/[...path].*`  | `/` loads the first drive's root. Every `/<id>/<path>` URL goes through `routePage`, then `loadPage`, which sets the status from its result.                |
 | `pages/search.*`                      | The `/search?q=` page. Its loader runs `searchIndex` and lists the results as links.                                                                        |
 | `pages/embed/[fileId].*`              | The `/embed/<id>` player for another site's frame, with no layout. `src/services/embed.ts` finds the file or sends Google's player.                         |
-| `pages/layout.vue`, `src/components/` | Page chrome, search box, and the viewers.                                                                                                                   |
+| `pages/layout.vue`, `src/components/` | Page chrome, the search box, the shared view primitives and the viewers.                                                                                    |
 | `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
 | `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file. `as=pdf` serves a PDF inline for the viewer.                                                         |
 | `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
@@ -385,6 +385,16 @@ A share writes one put per shared object, plus one after a rare KV loss or a
 cold isolate whose KV read failed. A failed put, such as one past the daily
 write limit, costs only the cache: the page still shows the preview it rendered,
 and the short link still resolves through D1.
+
+## Browser views
+
+`src/styles/app.css` holds the color and font tokens, browser defaults, focus
+outlines and scrollbars. It holds no page layout. A Vue component's scoped
+`<style>` owns the layout and appearance of that component. `ActionControl` and
+`TextField` size the shared actions and fields, `PageHeader` sets the title
+hierarchy, and `ListPanel` and `StatusState` shape the list and status surfaces.
+A page assembles those components; it does not restyle them through a global
+selector.
 
 ## Boundaries
 

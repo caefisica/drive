@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ActionControl from "#src/components/ActionControl.vue";
+import StatusState from "#src/components/StatusState.vue";
+
 // Void's ErrorPageProps, restated: the SFC compiler cannot resolve a props type from a package.
 const props = defineProps<{ error: { status: number; message: string } }>();
 
@@ -11,10 +14,10 @@ const message =
 </script>
 
 <template>
-  <div class="flex flex-col items-center gap-4 py-24 text-center">
-    <span class="i-lucide:cloud-alert w-12 h-12 text-fg-subtle" aria-hidden="true" />
-    <h1 class="text-lg font-mono text-fg">No se pudo cargar la página</h1>
-    <p class="text-sm text-fg-muted max-w-sm">{{ message }}</p>
-    <a href="/" class="btn-accent">Volver al inicio</a>
-  </div>
+  <StatusState icon="i-lucide:cloud-alert" title="No se pudo cargar la página">
+    <p>{{ message }}</p>
+    <template #actions>
+      <ActionControl href="/" variant="accent">Volver al inicio</ActionControl>
+    </template>
+  </StatusState>
 </template>

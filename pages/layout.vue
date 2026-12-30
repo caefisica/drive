@@ -3,6 +3,8 @@ import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import "virtual:uno.css";
 import "../src/styles/app.css";
 import { useNavigation, useRouter } from "@void/vue";
+import ActionControl from "#src/components/ActionControl.vue";
+import TextField from "#src/components/TextField.vue";
 import { reloadOnStaleChunk } from "../src/stale-chunks";
 
 // The server cannot know the theme; the head script in void.config.ts sets it before paint.
@@ -68,62 +70,169 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col bg-bg text-fg">
-    <header class="sticky top-0 z-50 border-b border-border">
-      <div class="absolute inset-0 bg-bg/80 backdrop-blur-md" />
-      <div class="relative container min-h-14 flex items-center gap-3">
-        <a
-          href="/"
-          class="font-mono font-bold text-fg hover:text-accent transition-colors mr-2 shrink-0"
-        >
-          drive
-        </a>
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="site-header-backdrop" />
+      <div class="layout-container site-header-inner">
+        <a href="/" class="site-logo">drive</a>
 
-        <form action="/search" method="get" role="search" class="flex-1 max-w-md">
-          <div class="relative">
-            <label for="drive-search" class="sr-only">Buscar archivos</label>
-            <span
-              class="absolute left-3 top-1/2 -translate-y-1/2 i-lucide:search w-3.5 h-3.5 text-fg-subtle pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              id="drive-search"
-              v-model="query"
-              name="q"
-              type="search"
-              required
-              minlength="3"
-              placeholder="Buscar archivos..."
-              class="field pl-8 pr-3 py-1.5"
-            />
-            <input v-if="scope" type="hidden" name="d" :value="scope" />
-          </div>
+        <form action="/search" method="get" role="search" class="search-form">
+          <TextField
+            id="drive-search"
+            v-model="query"
+            label="Buscar archivos"
+            :label-visible="false"
+            name="q"
+            type="search"
+            required
+            minlength="3"
+            placeholder="Buscar archivos"
+          >
+            <template #before>
+              <span class="i-lucide:search" aria-hidden="true" />
+            </template>
+          </TextField>
+          <input v-if="scope" type="hidden" name="d" :value="scope" />
         </form>
 
-        <button
-          type="button"
-          class="btn ml-auto w-9 h-9 p-0"
+        <ActionControl
+          size="icon"
+          class="theme-toggle"
           :aria-label="theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'"
           @click="toggleTheme"
         >
-          <span
-            :class="theme === 'dark' ? 'i-lucide:sun' : 'i-lucide:moon'"
-            class="w-4 h-4"
-            aria-hidden="true"
-          />
-        </button>
+          <span :class="theme === 'dark' ? 'i-lucide:sun' : 'i-lucide:moon'" aria-hidden="true" />
+        </ActionControl>
       </div>
     </header>
 
-    <main id="main-content" class="container flex-1 py-6 sm:py-8" tabindex="-1">
+    <main id="main-content" class="layout-container main-content" tabindex="-1">
       <slot />
     </main>
 
     <!-- Its one hint is a keyboard shortcut, so a phone gets no footer. -->
-    <footer class="hidden sm:block border-t border-border mt-8">
-      <div class="container min-h-12 flex items-center text-fg-subtle text-xs font-mono">
+    <footer class="site-footer">
+      <div class="layout-container site-footer-inner">
         <span><kbd>/</kbd> para buscar</span>
       </div>
     </footer>
   </div>
 </template>
+
+<style scoped>
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.layout-container {
+  width: 100%;
+  max-width: 64rem;
+  padding-inline: 1rem;
+  margin-inline: auto;
+}
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid var(--border);
+}
+
+.site-header-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklch, var(--bg) 80%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.site-header-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+}
+
+.site-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 2.25rem;
+  margin-right: 0.5rem;
+  border-radius: 0.25rem;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+  transition: color 150ms;
+}
+
+.site-logo:hover {
+  color: var(--accent);
+}
+
+.site-logo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.search-form {
+  flex: 1;
+  max-width: 28rem;
+  min-width: 0;
+}
+
+.theme-toggle {
+  margin-left: auto;
+}
+
+.main-content {
+  flex: 1;
+  padding-block: 1.5rem;
+}
+
+.main-content:focus {
+  outline: none;
+}
+
+.site-footer {
+  display: none;
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+}
+
+.site-footer-inner {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+@media (min-width: 640px) {
+  .layout-container {
+    padding-inline: 1.5rem;
+  }
+
+  .main-content {
+    padding-block: 2rem;
+  }
+
+  .site-footer {
+    display: block;
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .site-logo {
+    min-height: 2.75rem;
+  }
+}
+</style>
