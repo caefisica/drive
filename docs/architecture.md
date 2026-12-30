@@ -28,10 +28,10 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `src/kind-display.ts`                 | The one table of each kind's icon and label, used by listings, file pages and search.                                                                       |
 | `src/db.ts`                           | The Kysely query builder over the schema's tables, and `all` and `batch`, which run its queries on D1. [Queries](#queries) covers it.                       |
 | `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order. |
-| `src/url-names.ts`                    | The one rule that turns a file's name into its URL name, and back. [URL names](#url-names) describes the code path.                                         |
+| `src/url-names.ts`                    | Turns file names into URL names and raw browse paths back into names. [URL names](#url-names) describes the code path.                                      |
 | `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, with every segment named by ID.                                                               |
 | `src/services/search.ts`              | Name search through `drive_items_fts`, minus the contents of folders the visitor has not unlocked. [Search](#search) covers it.                             |
-| `src/services/page.ts`                | Parses a browse URL and builds the view model of its page: the password gate, a folder listing or a file with its stream URL and preview.                   |
+| `src/services/page.ts`                | Reads a browse URL's drive and names, and builds its page view model.                                                                                       |
 | `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                |
 | `src/services/media-stream.ts`        | Serves a file's bytes for `/api/stream`: an MP4 with `moov` at the end as its faststart view, anything else as Drive stores it.                             |
 | `src/services/media-layout.ts`        | Reads an MP4's top-level boxes, patches the chunk offsets in `moov`, and maps a byte range of the faststart view to ranges of the stored file.              |
@@ -62,18 +62,19 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 
 ## Viewing a path
 
-`pages/[...path].server.ts` hands the URL to `routePage` in
-`src/services/page.ts`, which splits it into a drive id and folder names. Then
-`loadPage` calls `readPath` with the drive's id. One D1 batch reads the drive's
-crawl state, walks the names to Drive IDs with a recursive query, finds which
-folders on the walk hold a row in `folder_passwords`, and lists a folder: the
-one a URL that ends in `/` names, or else the one that holds the file. The page
-answers 503 until the drive's first crawl ends, whatever the depth of the path.
-If a folder on the walk holds a password and the `drive_unlock` cookie does not
-cover it, the page shows the password form. Otherwise it shows the listing, or
-takes a file's metadata from its index row, signs a stream token, and picks the
-previous and next file of its kind from its folder's listing. A page makes one
-D1 round trip, writes nothing, and never asks Google for a listing.
+`pages/[...path].server.ts` hands the raw URL path to `routePage` in
+`src/services/page.ts`. `src/url-names.ts` parses it by the
+[URL rule](browsing.md#urls); `routePage` reads the drive id and passes the
+names to `loadPage`. One D1 batch reads the drive's crawl state, walks the names
+to Drive IDs with a recursive query, finds which folders on the walk hold a row
+in `folder_passwords`, and lists a folder: the one a URL that ends in `/` names,
+or else the one that holds the file. The page answers 503 until the drive's
+first crawl ends, whatever the depth of the path. If a folder on the walk holds
+a password and the `drive_unlock` cookie does not cover it, the page shows the
+password form. Otherwise it shows the listing, or takes a file's metadata from
+its index row, signs a stream token, and picks the previous and next file of its
+kind from its folder's listing. A page makes one D1 round trip, writes nothing,
+and never asks Google for a listing.
 
 Pages and search read D1 through `reader`, a session that lets D1 answer from
 the nearest read replica. Such a read may trail the primary by a moment. The

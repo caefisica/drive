@@ -6,9 +6,10 @@ What a visitor sees at each URL. The code path is in
 ## URLs
 
 A URL is the drive's [id](configuration.md#drive-id) followed by one name per
-folder on the way down, such as `/0/docs/`. A URL that ends in `/` is a folder.
-Any other URL is a file. `/` shows the first drive's root folder. `/api/search`
-is [search](#search).
+folder on the way down, such as `/0/docs/`. Each name is percent-encoded as one
+path segment, so a slash inside a name stays inside it as `%2F`. A URL that ends
+in `/` is a folder. Any other URL is a file. `/` shows the first drive's root
+folder. `/api/search` is [search](#search).
 
 `/id/<Drive file ID>` redirects to the file's current URL, so a link from
 another site survives a rename or a move. It redirects to Google's page for the
