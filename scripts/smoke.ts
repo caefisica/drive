@@ -6,6 +6,7 @@
 import { readdirSync } from "node:fs";
 
 const PREVIEW_PORT = 8790;
+const PREVIEW_BASE = `http://localhost:${PREVIEW_PORT}/`;
 // The directory `void deploy` uploads as the Worker's static assets.
 const DEPLOYED_ASSETS = ".cloudflare/output/v1/workers/default/assets/assets";
 const ROLLOUT_LIMIT_MS = 90_000;
@@ -16,31 +17,10 @@ async function linkedFiles(base: string): Promise<{ status: number; files: strin
   return { status: home.status, files };
 }
 
-async function answersOk(base: string, file: string): Promise<boolean> {
-  const response = await fetch(new URL(file, base));
-  await response.body?.cancel();
-  return response.status === 200;
-}
+type Observation = { status: number; files: string[] };
+type CheckResult = { failures: string[]; fileCount: number };
 
-// Cloudflare rolls a new version out over seconds. Until it finishes, an old isolate can serve a
-// home page that links the previous build's files, and a new file can answer 404 for a while
-// after the new home page links it.
-async function waitForRollout(base: string) {
-  const built = new Set(readdirSync(DEPLOYED_ASSETS).map((name) => `/assets/${name}`));
-  const deadline = Date.now() + ROLLOUT_LIMIT_MS;
-  while (Date.now() < deadline) {
-    const { files } = await linkedFiles(base);
-    if (files.length > 0 && files.every((file) => built.has(file))) {
-      const served = await Promise.all(files.map((file) => answersOk(base, file)));
-      if (served.every(Boolean)) return;
-    }
-    await Bun.sleep(3000);
-  }
-  throw new Error(`${base} did not serve this build's files within 90s`);
-}
-
-async function check(base: string): Promise<string[]> {
-  const { status, files } = await linkedFiles(base);
+async function inspect(base: string, { status, files }: Observation): Promise<string[]> {
   const failures = status === 200 ? [] : [`/ answered ${status}`];
   if (files.length === 0) failures.push("/ links no file under /assets/");
 
@@ -53,8 +33,33 @@ async function check(base: string): Promise<string[]> {
     }
   }
 
-  console.log(`${base}: / and ${files.length} files checked`);
   return failures;
+}
+
+// Cloudflare rolls a new version out over seconds. Until it finishes, an old isolate can serve a
+// home page that links the previous build's files, and a new file can answer 404 for a while
+// after the new home page links it. The pass checks the files one observed home page links: a
+// second one can hit the old version again and fail a deployment that already works.
+async function waitForRollout(base: string): Promise<CheckResult> {
+  const built = new Set(readdirSync(DEPLOYED_ASSETS).map((name) => `/assets/${name}`));
+  const deadline = Date.now() + ROLLOUT_LIMIT_MS;
+  let lastFailures: string[] = [];
+  while (Date.now() < deadline) {
+    const observed = await linkedFiles(base);
+    if (observed.files.length > 0 && observed.files.every((file) => built.has(file))) {
+      const failures = await inspect(base, observed);
+      if (failures.length === 0) return { failures, fileCount: observed.files.length };
+      lastFailures = failures;
+    }
+    await Bun.sleep(3000);
+  }
+  const detail = lastFailures.length > 0 ? `: ${lastFailures.join("; ")}` : "";
+  throw new Error(`${base} did not serve this build's files within 90s${detail}`);
+}
+
+async function check(base: string): Promise<CheckResult> {
+  const observed = await linkedFiles(base);
+  return { failures: await inspect(base, observed), fileCount: observed.files.length };
 }
 
 async function waitForServer(base: string, server: Bun.Subprocess) {
@@ -70,8 +75,8 @@ async function waitForServer(base: string, server: Bun.Subprocess) {
   throw new Error(`vp preview did not answer at ${base}`);
 }
 
-async function checkPreview(): Promise<string[]> {
-  const base = `http://localhost:${PREVIEW_PORT}/`;
+async function checkPreview(): Promise<CheckResult> {
+  const base = PREVIEW_BASE;
   // vp runs vite, and vite runs workerd, as child processes. The server leads its own process group
   // so one signal stops all three.
   const server = Bun.spawn(
@@ -101,7 +106,8 @@ async function checkPreview(): Promise<string[]> {
 }
 
 const url = process.argv[2];
-if (url) await waitForRollout(url);
-const failures = url ? await check(url) : await checkPreview();
-for (const failure of failures) console.error(failure);
-process.exit(failures.length === 0 ? 0 : 1);
+const base = url ?? PREVIEW_BASE;
+const result = url ? await waitForRollout(url) : await checkPreview();
+console.log(`${base}: / and ${result.fileCount} files checked`);
+for (const failure of result.failures) console.error(failure);
+process.exit(result.failures.length === 0 ? 0 : 1);
