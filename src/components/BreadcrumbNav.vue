@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { Link } from "@void/vue";
 import type { DriveSummary } from "#src/config";
-import { parseUrlName } from "#src/url-names";
+import { parseUrlName, urlPath } from "#src/url-names";
 
 // The trail starts at the drive, so a folder page and the root show the same one-line row and the
 // listing below does not move. Segments are URL names: links keep them, labels drop the ID a
@@ -10,11 +10,12 @@ import { parseUrlName } from "#src/url-names";
 const props = defineProps<{ drive: DriveSummary; segments: string[]; lastIsCurrent: boolean }>();
 
 const crumbs = computed(() => {
-  let href = `/${props.drive.id}/`;
-  const trail = [{ label: props.drive.name, href }];
-  for (const segment of props.segments) {
-    href += `${encodeURIComponent(segment)}/`;
-    trail.push({ label: parseUrlName(segment).name, href });
+  const trail = [{ label: props.drive.name, href: urlPath(props.drive.id, [], true) }];
+  for (const [index, segment] of props.segments.entries()) {
+    trail.push({
+      label: parseUrlName(segment).name,
+      href: urlPath(props.drive.id, props.segments.slice(0, index + 1), true),
+    });
   }
   return trail;
 });

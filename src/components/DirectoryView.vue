@@ -10,7 +10,10 @@ const props = defineProps<{ page: DirectoryPage }>();
 // Below this many items the whole folder fits in a scroll or two and a filter only adds noise.
 const FILTER_FROM = 50;
 
-const basePath = computed(() => urlPath(props.page.drive.id, props.page.segments, true));
+type Item = DirectoryPage["items"][number];
+
+const hrefFor = (item: Item) =>
+  urlPath(props.page.drive.id, [...props.page.segments, item.urlName], item.kind === "folder");
 const title = computed(() => props.page.segments.at(-1) ?? props.page.drive.name);
 const count = computed(() => {
   const n = props.page.items.length;
@@ -72,7 +75,7 @@ const shown = computed(() => {
       </div>
       <FileGrid
         :items="shown"
-        :base-path="basePath"
+        :href-for="hrefFor"
         :empty="filter ? 'Ningún elemento coincide con el filtro.' : 'Carpeta vacía'"
       />
     </div>

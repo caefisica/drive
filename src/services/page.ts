@@ -11,7 +11,7 @@ import { signStreamToken } from "#src/services/crypto";
 import { firstLockedFolder, getUnlockedFolders } from "#src/services/folder-access";
 import { readPath, type ListedFile } from "#src/services/listing";
 import { renderPreview } from "#src/services/preview";
-import { urlPath } from "#src/url-names";
+import { parseUrlPath, urlPath } from "#src/url-names";
 
 export type PageRequest = { driveIdx: number; segments: string[]; isDirectory: boolean };
 
@@ -26,19 +26,17 @@ export type FilePage = Extract<ShownPage, { type: "file" }>;
 
 // A browse URL is `/<id>/<name>/<name>...`; a trailing slash or a bare drive asks for a folder.
 export function routePage(raw: string, env: CloudEnv["Bindings"]): PageRequest | null {
-  const parts = raw.replace(/^\//, "").split("/").filter(Boolean);
-  if (parts.length === 0) return null;
-  const id = parseDriveIdx(parts[0]);
+  const parsed = parseUrlPath(raw);
+  if (!parsed || parsed.segments.length === 0) return null;
+
+  const id = parseDriveIdx(parsed.segments[0]);
   if (id === null || !getDrive(id, env)) return null;
 
-  const segments = parts.slice(1).map((segment) => {
-    try {
-      return decodeURIComponent(segment);
-    } catch {
-      return segment;
-    }
-  });
-  return { driveIdx: id, segments, isDirectory: raw.endsWith("/") || segments.length === 0 };
+  return {
+    driveIdx: id,
+    segments: parsed.segments.slice(1),
+    isDirectory: parsed.isFolder || parsed.segments.length === 1,
+  };
 }
 
 // The value lands in an href, so anything but an https URL (a `javascript:` URL, a typo) shows no
@@ -55,12 +53,15 @@ function neighbours(
   listing: ListedFile[],
   fileId: string,
   kind: FileKind,
-  basePath: string,
+  driveIdx: number,
+  parentSegments: string[],
 ): { position: number; total: number; previous: Neighbour | null; next: Neighbour | null } {
   const same = listing.filter((item) => getFileKind(item.mimeType) === kind);
   const at = same.findIndex((item) => item.id === fileId);
   const link = (item: ListedFile | undefined): Neighbour | null =>
-    item ? { name: item.name, href: `${basePath}${encodeURIComponent(item.urlName)}` } : null;
+    item
+      ? { name: item.name, href: urlPath(driveIdx, [...parentSegments, item.urlName], false) }
+      : null;
   return {
     position: at + 1,
     total: same.length,
@@ -136,7 +137,7 @@ export async function loadPage(
     ...frame,
     segments: parentSegments,
     file: { ...file, kind },
-    neighbours: neighbours(listing ?? [], file.id, kind, urlPath(driveIdx, parentSegments, true)),
+    neighbours: neighbours(listing ?? [], file.id, kind, driveIdx, parentSegments),
     streamUrl,
     exportUrl: isWorkspaceFile(file.mimeType) ? `/api/export/${finalId}${query}` : null,
     exportExt: WORKSPACE_EXTENSION[file.mimeType] ?? "",

@@ -7,25 +7,14 @@ import type { ListedFile } from "#src/services/listing";
 
 defineProps<{
   items: Array<ListedFile & { kind: FileKind }>;
-  basePath: string;
+  hrefFor: (item: ListedFile & { kind: FileKind }) => string;
   empty: string;
 }>();
-
-function hrefFor(item: ListedFile & { kind: FileKind }, basePath: string): string {
-  const encoded = encodeURIComponent(item.urlName);
-  if (item.kind === "folder") return `${basePath}${encoded}/`;
-  return `${basePath}${encoded}`;
-}
 </script>
 
 <template>
   <div class="flex flex-col gap-1">
-    <Link
-      v-for="item in items"
-      :key="item.id"
-      :href="hrefFor(item, basePath)"
-      class="table-body-row"
-    >
+    <Link v-for="item in items" :key="item.id" :href="hrefFor(item)" class="table-body-row">
       <span
         :class="[
           KIND_DISPLAY[item.kind].icon,
