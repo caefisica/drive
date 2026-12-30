@@ -1,8 +1,9 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 import { getDrives } from "#src/config";
+import { pageHead } from "#src/page-meta";
 import { notCrawledError } from "#src/services/listing";
-import { loadPage } from "#src/services/page";
+import { loadPage, type ShownPage } from "#src/services/page";
 
 export type Props = InferProps<typeof loader>;
 
@@ -16,7 +17,10 @@ export const loader = defineHandler(async (c) => {
   const page = await loadPage(request, "/", origin, c.req.header("cookie"), c.env);
   if (page.type === "not-crawled") throw notCrawledError(c);
   if (page.type === "not-found") return c.notFound();
-  return { page };
+  return { page: page as ShownPage };
 });
 
-export const head = defineHead(() => ({ title: "Drive de @caefisica", titleTemplate: "" }));
+export const head = defineHead<Props>((c, { page }) => {
+  if (!page) return { title: "Drive de @caefisica", titleTemplate: "" };
+  return { ...pageHead(page, new URL(c.req.url).origin), titleTemplate: "" };
+});

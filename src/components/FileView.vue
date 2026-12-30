@@ -4,6 +4,7 @@ import { formatDate, formatSize } from "#src/format";
 import { KIND_DISPLAY } from "#src/kind-display";
 import type { FilePage } from "#src/services/page";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
+import CopyLinkButton from "#src/components/CopyLinkButton.vue";
 import FileNav from "#src/components/FileNav.vue";
 import ImageView from "#src/components/ImageView.vue";
 import MediaPlayer from "#src/components/MediaPlayer.vue";
@@ -34,14 +35,17 @@ const details = computed(() =>
           <h1 class="text-lg font-bold text-fg break-words">{{ page.file.name }}</h1>
           <p v-if="details" class="text-sm text-fg-muted tabular-nums">{{ details }}</p>
         </div>
-        <a v-if="page.exportUrl" :href="page.exportUrl" class="btn shrink-0">
-          <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
-          Descargar {{ page.exportExt }}
-        </a>
-        <a v-else :href="page.streamUrl" :download="page.file.name" class="btn shrink-0">
-          <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
-          Descargar
-        </a>
+        <div class="flex items-center gap-2 shrink-0">
+          <CopyLinkButton :drive-idx="page.driveIdx" :file-id="page.shareId" />
+          <a v-if="page.exportUrl" :href="page.exportUrl" class="btn min-h-11 shrink-0">
+            <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
+            Descargar {{ page.exportExt }}
+          </a>
+          <a v-else :href="page.streamUrl" :download="page.file.name" class="btn min-h-11 shrink-0">
+            <span class="i-lucide:download w-3.5 h-3.5" aria-hidden="true" />
+            Descargar
+          </a>
+        </div>
       </div>
     </header>
 

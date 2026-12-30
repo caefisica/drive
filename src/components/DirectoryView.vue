@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import type { DirectoryPage } from "#src/services/page";
 import FileGrid from "#src/components/FileGrid.vue";
 import BreadcrumbNav from "#src/components/BreadcrumbNav.vue";
+import CopyLinkButton from "#src/components/CopyLinkButton.vue";
 import { urlPath } from "#src/url-names";
 
 const props = defineProps<{ page: DirectoryPage }>();
@@ -43,6 +44,7 @@ const shown = computed(() => {
     <div class="flex items-center gap-3 min-h-8">
       <BreadcrumbNav class="flex-1" :drive="page.drive" :segments="page.segments" last-is-current />
       <span class="hidden sm:inline text-xs text-fg-subtle font-mono shrink-0">{{ count }}</span>
+      <CopyLinkButton :drive-idx="page.driveIdx" :file-id="page.shareId" />
       <a
         v-if="page.contributeUrl"
         :href="page.contributeUrl"
@@ -50,7 +52,7 @@ const shown = computed(() => {
         rel="noopener"
         aria-label="Aportar material"
         title="Aportar material"
-        class="btn shrink-0 h-8 px-2 sm:px-2.5 text-xs"
+        class="btn shrink-0 min-h-11 min-w-11 px-2 sm:px-2.5 text-xs"
       >
         <span class="i-lucide:upload w-3.5 h-3.5" aria-hidden="true" />
         <span class="hidden sm:inline">Aportar</span>

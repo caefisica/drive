@@ -1,5 +1,6 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
+import { pageHead } from "#src/page-meta";
 import { notCrawledError } from "#src/services/listing";
 import { loadPage, routePage, type ShownPage } from "#src/services/page";
 
@@ -20,12 +21,6 @@ export const loader = defineHandler(async (c) => {
   return { page };
 });
 
-export const head = defineHead<{ page: ShownPage }>((_c, { page }) => ({
-  title: pageTitle(page),
-}));
-
-function pageTitle(page: ShownPage): string {
-  if (page.type === "locked") return "Carpeta protegida";
-  if (page.type === "file") return page.file.name;
-  return page.segments.at(-1) ?? page.drive.name;
-}
+export const head = defineHead<{ page: ShownPage }>((c, { page }) =>
+  pageHead(page, new URL(c.req.url).origin),
+);

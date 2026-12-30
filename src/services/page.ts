@@ -118,7 +118,7 @@ export async function loadPage(
   // A path of no segment, the only one with no item, is always a folder, so it has a listing.
   if (isDirectory || !file) {
     const items = (listing ?? []).map((item) => ({ ...item, kind: getFileKind(item.mimeType) }));
-    return { type: "directory" as const, ...frame, segments, items };
+    return { type: "directory" as const, ...frame, segments, items, shareId: file?.id ?? null };
   }
 
   const kind = getFileKind(file.mimeType);
@@ -136,6 +136,7 @@ export async function loadPage(
     type: "file" as const,
     ...frame,
     segments: parentSegments,
+    shareId: file.id,
     file: { ...file, kind },
     neighbours: neighbours(listing ?? [], file.id, kind, driveIdx, parentSegments),
     streamUrl,
