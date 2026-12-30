@@ -2,14 +2,16 @@
 
 One Cloudflare Worker, built with Void. It serves Vue pages, a small JSON and
 HTML API, a cron job and a queue consumer. Google Drive is the source of files.
-D1 holds the index of every file, its search index, folder password hashes and
-each drive's sync state, which pages and search read. KV holds access tokens and
-rendered previews. Only the crawl and the change feed read Google's folder
-listings.
+D1 holds the index of every file, its search index, folder password hashes,
+short-link mappings and each drive's sync state, which pages and search read. KV
+holds access tokens, rendered previews and cache copies of short-link mappings.
+Only the crawl and the change feed read Google's folder listings.
 
 ```text
 browser ── pages/ ── src/services/page.ts ── listing.ts ── D1
-        ── routes/api/* ──────────────────── search.ts ──┘
+        ── routes/api/* ──────────────────── search.ts ──┤
+        ── routes/s ─────────── share-links.ts ──────────┘
+                                      └──── immutable target cache ── KV
 
 cron ── crons/sync.ts ───────┐
 Drive ── routes/api/webhook ─┴── drive-sync.ts ── sync-feed.ts ──┐
@@ -30,7 +32,11 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `src/services/listing.ts`             | Reads `drive_items` for pages with `readPath`: whether a drive's crawl is done, the walk from URL names to a file, and a folder's listing in Drive's order. |
 | `src/url-names.ts`                    | Turns file names into URL names and raw browse paths back into names. [URL names](#url-names) describes the code path.                                      |
 | `src/services/item-urls.ts`           | Derives the URL of indexed files from their chain of parents, with every segment named by ID.                                                               |
+| `src/services/file-link.ts`           | Resolves a Drive object ID to its current browse path for `/id/`, embeds and short links, applying the visitor's folder locks.                              |
+| `src/services/share-links.ts`         | Creates and reads `/s/<code>` links and owns their D1, KV and per-isolate caches. [Short links](#short-links) covers the flow.                              |
+| `src/share-code.ts`                   | The one definition of a short code's alphabet, length, typing aliases and random generation, shared by the Worker and the copy button.                      |
 | `src/services/search.ts`              | Name search through `drive_items_fts`, minus the contents of folders the visitor has not unlocked. [Search](#search) covers it.                             |
+| `src/page-meta.ts`                    | Titles, descriptions and OpenGraph metadata of browse pages.                                                                                                |
 | `src/services/page.ts`                | Reads a browse URL's drive and names, and builds its page view model.                                                                                       |
 | `src/services/preview.ts`             | Renders a code or Markdown file to HTML for its page, up to 1 MB, and caches the HTML in KV.                                                                |
 | `src/services/media-stream.ts`        | Serves a file's bytes for `/api/stream`: an MP4 with `moov` at the end as its faststart view, anything else as Drive stores it.                             |
@@ -52,6 +58,8 @@ queue ── queues/crawl.ts ──────── sync-crawl.ts, sync-subtre
 | `routes/api/stream/[fileId].ts`       | Checks the stream token and hands the request to `streamMedia`.                                                                                             |
 | `routes/api/export/[fileId].ts`       | Exports a Google Docs, Sheets, Slides or Drawing file. `as=pdf` serves a PDF inline for the viewer.                                                         |
 | `routes/api/search.ts`                | Returns the results of `searchIndex` as JSON.                                                                                                               |
+| `routes/api/share.ts`                 | Validates the object against the index and the visitor's locks, then creates or returns its short-link code.                                                |
+| `routes/s/[code].ts`                  | Rate-limits a short-link open, reads its immutable target and redirects to the target's current location.                                                   |
 | `routes/id/[fileId].ts`               | Redirects a Drive ID to the path `fileLink` reads from the file's chain, or to Google. The lookup is in `src/services/file-link.ts`.                        |
 | `routes/robots.txt.ts`                | Serves `/robots.txt`: AI crawlers are shut out, and every crawler stays off `/api/`. Their crawls of folder pages used most of the D1 row reads.            |
 | `routes/api/unlock.ts`                | Rate-limits attempts, verifies a folder password and sets the unlock cookie.                                                                                |
@@ -139,6 +147,51 @@ its faststart view instead, without writing to Drive:
 
 A 32-bit chunk offset that would overflow, a `moov` larger than 16 MB, or a read
 that fails during the probe leaves the file served as stored.
+
+## Short links
+
+`share_links` is app-owned state, not part of the rebuildable index. A row is an
+eight-character random Crockford-base32 `code`, the `(drive_idx, file_id)` it
+names and its creation time. The primary key makes one object of one code, and
+the unique `(drive_idx, file_id)` key makes one code of one object. Nothing
+updates or deletes a row: a link is immutable, and a rename or move changes only
+the destination resolved from the index.
+
+`POST /api/share` first validates the drive and object ID, then resolves the
+object through `findFile` with the visitor's unlock cookie. Missing, unreachable
+or hidden objects answer 404 before any write. Creation sends one random-code
+insert with `ON CONFLICT DO NOTHING` and a select of the object's code in one D1
+batch. The unique keys decide a concurrent create: both callers return the code
+that exists. A random collision against another object leaves nothing to select,
+so another random code is tried. The returned mapping is then written to KV.
+
+`GET /s/<code>` normalizes a typed Crockford code (case and the `o`/`i`/`l`
+aliases), rejects anything else, and applies `SHARE_LIMITER`, 30 opens or
+creates per minute for one visitor IP and action. Its target lookup has three
+layers:
+
+1. an LRU in the Worker isolate, because the mapping is immutable;
+2. KV key `share:<code>`, an immutable shared copy;
+3. the primary-key lookup in D1, with concurrent misses in one isolate joined by
+   a single-flight promise.
+
+A cold open therefore costs one indexed lookup plus `findFile`'s one D1 batch,
+while a hot open in one isolate costs no D1 row. A miss is not cached. KV has no
+compare-and-set, so a negative entry could hide a link created just after it;
+the rate limit is the correct protection against repeated invented codes.
+
+The destination is never stored in the link. `shareDestination` calls `findFile`
+scoped to the mapping's drive, so folder locks are enforced for the visitor at
+open time. An object missing from the index, detached from its root or hidden
+from the visitor falls back to its Google Drive URL. The response is always
+`302` and `Cache-Control: no-store`.
+
+A protected object is resolved for every visitor. A public object's browse path
+is visitor-independent, so its destination may stay in the isolate LRU for five
+seconds. That bound serves a viral link without a D1 read on every open. Within
+it, a rename can redirect to the old location; if a lock appears, the browse
+page still enforces it. The staleness is the same kind the D1 read replicas and
+the sync already allow.
 
 ## URL names
 
@@ -313,22 +366,25 @@ from spending the Worker's CPU time.
 
 ## KV keys
 
-Every key carries the drive id, which is the drive's position when `DRIVES`
-gives no `id`. KV holds no folder listing and no file metadata: Cloudflare
-limits the puts a day, and D1 holds that data already. Both keys expire and
-rebuild themselves.
+KV holds no folder listing and no file metadata: Cloudflare limits the puts a
+day, and D1 holds that data already. The token and preview entries expire. A
+share entry has no expiry because its mapping is immutable, but it is only a
+cache copy and can be rebuilt from `share_links`.
 
-| Key                                 | Value                          | Written by                 | Ends when                                    |
-| ----------------------------------- | ------------------------------ | -------------------------- | -------------------------------------------- |
-| `auth:<drive>:token`                | Access token and its expiry    | `getAccessToken` on a miss | Expires a minute before Google's token does. |
-| `preview:<drive>:<file>:<modified>` | The rendered HTML of a preview | `renderPreview` on a miss  | Seven days after it is written.              |
+| Key                                 | Value                               | Written by                           | Ends when                                    |
+| ----------------------------------- | ----------------------------------- | ------------------------------------ | -------------------------------------------- |
+| `auth:<drive>:token`                | Access token and its expiry         | `getAccessToken` on a miss           | Expires a minute before Google's token does. |
+| `preview:<drive>:<file>:<modified>` | The rendered HTML of a preview      | `renderPreview` on a miss            | Seven days after it is written.              |
+| `share:<code>`                      | The drive and object the code names | `createShareLink` or a D1 cache fill | Never expires; the D1 row is authoritative.  |
 
 A drive writes one `auth:` put each time its token has expired and a request
 needs it, which is every 3,540 seconds at the most often: 25 puts a day. Several
 requests that find the token expired at the same moment on different isolates
 each write it. A preview writes one put per previewable file and version a week.
-A failed put, such as one past the daily write limit, costs only the cache: the
-page still shows the preview it rendered.
+A share writes one put per shared object, plus one after a rare KV loss or a
+cold isolate whose KV read failed. A failed put, such as one past the daily
+write limit, costs only the cache: the page still shows the preview it rendered,
+and the short link still resolves through D1.
 
 ## Boundaries
 
@@ -346,6 +402,9 @@ page still shows the preview it rendered.
 - Signing, verifying and password hashing live in `src/services/crypto.ts`.
   Reading a folder's password hash lives in `src/services/folder-access.ts`.
   Only `scripts/store-password.ts` writes `folder_passwords`.
+- `src/services/share-links.ts` owns `share_links` and every `share:` KV key.
+  Routes validate and authenticate requests; they do not build or parse the
+  mapping.
 - D1 binds at most 100 parameters to a statement. `src/services/sync-rows.ts`
   passes the rows of an insert as one JSON parameter, read with `json_each`, up
   to 200 rows a statement.

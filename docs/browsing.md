@@ -16,11 +16,38 @@ another site survives a rename or a move. It redirects to Google's page for the
 file when the index lacks the file or a [locked folder](folder-passwords.md) the
 visitor has not opened holds it.
 
+`/s/<code>` is the short form of the same stable reference. The code is eight
+random lowercase Crockford-base32 letters and digits, an alphabet without the
+easily confused `i`, `l` and `o`. A typed code is read as Crockford base32: case
+does not matter, `o` means `0`, and `i` or `l` means `1`. It names one file or
+folder forever, while its destination is resolved when the link opens. A rename
+or move therefore does not break it, and the redirect is a temporary 302 rather
+than a permanent 301. The same locked-folder rule as `/id/` applies at open
+time.
+
 `/embed/<Drive file ID>` is a page for another site's `<iframe>`. It holds only
 the player of a video or audio file, filling the frame, with the file's name as
 a link to its page. `?autoplay=1` starts it when the browser allows. A file the
 index cannot play there (missing, in a locked folder, or not video or audio)
 redirects to Google's player, `drive.google.com/file/d/<id>/preview`.
+
+## Sharing
+
+Every file and folder page has a "Copiar enlace" button. For an indexed file or
+folder its first press calls `POST /api/share` with JSON
+`{"driveIdx": 0, "fileId": "…"}`; the answer's `code` completes the object's
+`/s/<code>`, and the browser keeps that code in `localStorage` for later copies.
+The same object keeps the same code. The root folder has no Drive object of its
+own in the index, so its button copies the current URL instead.
+
+`POST /api/share` answers 400 for a malformed body, 404 when the object is not
+indexed or a locked folder hides it from the visitor, 429 after 30 share
+requests from one IP in a minute, 201 when it creates the code, and 200 when the
+object already had one.
+
+Browse pages carry description and OpenGraph metadata with the file or folder
+name, its drive and the canonical page URL. A locked page says only that it is
+protected, so a social preview does not leak the folder's name.
 
 ## Listings
 

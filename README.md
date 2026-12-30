@@ -39,6 +39,7 @@ applies the D1 migrations and prints its local URL.
   Drive push webhook can sync on change.
 - Password-protected folders, unlocked with a cookie.
 - Signed links for streaming and download that expire.
+- Stable short `/s/<code>` links for sharing, with social-preview metadata.
 
 ## Documentation
 

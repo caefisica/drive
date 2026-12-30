@@ -95,3 +95,11 @@ results. Unlocking a folder brings its contents back into the visitor's results.
 Stream and export links are signed with `STREAM_SECRET` and expire at the end of
 the next whole hour, so a link lives between one and two hours. A link issued
 after unlocking works until then without the cookie.
+
+## Short links
+
+A `/s/<code>` link is only a stable reference to the object; it grants no
+access. Its destination is resolved against the folder locks whenever it opens.
+A visitor without the unlock is sent to Google's page, or to the protected
+folder's password form, exactly as with `/id/<Drive file ID>`. Locking a folder
+therefore needs no short-link deletion or invalidation.
