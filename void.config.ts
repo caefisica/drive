@@ -32,9 +32,11 @@ export default defineConfig({
     preview_urls: true,
     routes: [],
     observability: { enabled: true },
-    // Password guesses per visitor, folder and minute. Each guess costs a PBKDF2 hash.
+    // Password guesses per visitor, folder and minute. Each guess costs a PBKDF2 hash. A short-link
+    // open or create is limited per visitor and action; invented codes otherwise turn into D1 lookups.
     ratelimits: [
       { name: "UNLOCK_LIMITER", namespace_id: "1001", simple: { limit: 10, period: 60 } },
+      { name: "SHARE_LIMITER", namespace_id: "1002", simple: { limit: 30, period: 60 } },
     ],
   },
 });

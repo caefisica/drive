@@ -30,7 +30,7 @@ export function googlePreviewUrl(fileId: string): string {
   return `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
 }
 
-export type FoundFile = { path: string; item: ChainRow };
+export type FoundFile = { path: string; item: ChainRow; restricted: boolean };
 
 // Where a link to a Drive ID leads: the file's browse path in the index, or Google's page when the
 // index lacks the file, its path does not reach a drive root, or a folder this visitor has not
@@ -49,8 +49,11 @@ export async function findFile(
   fileId: string,
   unlocked: UnlockEntry[],
   env: CloudEnv["Bindings"],
+  onlyDriveIdx?: number,
 ): Promise<FoundFile | null> {
-  const drives = getDrives(env).map((drive) => drive.id);
+  const drives = getDrives(env)
+    .map((drive) => drive.id)
+    .filter((id) => onlyDriveIdx === undefined || id === onlyDriveIdx);
   if (drives.length === 0) return null;
 
   const seeds = db
@@ -66,6 +69,7 @@ export async function findFile(
   ]);
 
   const closed = closedFolders(passwords, stored, unlocked);
+  const closedToEveryone = closedFolders(passwords, stored, []);
   const bases = driveBases(stored, env);
 
   for (const chain of groupChains(rows).values()) {
@@ -75,7 +79,9 @@ export async function findFile(
     if (!base || isHidden(closed, driveIdx, parents)) continue;
 
     const path = chainPath(base, chain);
-    if (path) return { path, item: chain[0] };
+    if (path) {
+      return { path, item: chain[0], restricted: isHidden(closedToEveryone, driveIdx, parents) };
+    }
   }
 
   return null;

@@ -77,6 +77,21 @@ export const crawlPending = sqliteTable(
   (t) => [primaryKey({ columns: [t.driveIdx, t.folderId] })],
 );
 
+// The stable short link of one Drive object. This is app-owned state, not part of the index: a
+// code is never reused or rewritten, so it survives the file's renames, moves and index rebuilds.
+// The composite unique key gives one link per object; the primary key makes a collision refuse the
+// insert. Its migration makes the table WITHOUT ROWID, which drizzle cannot declare.
+export const shareLinks = sqliteTable(
+  "share_links",
+  {
+    code: text("code").primaryKey(),
+    driveIdx: integer("drive_idx").notNull(),
+    fileId: text("file_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("idx_sl_drive_file").on(t.driveIdx, t.fileId)],
+);
+
 export const syncState = sqliteTable("sync_state", {
   driveIdx: integer("drive_idx").primaryKey(),
   // The real ID of the drive's root, which the rows' parent IDs use. A crawl's start stores it,
