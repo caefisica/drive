@@ -28,6 +28,7 @@ function directory(segments: string[], count: number): DirectoryPage {
     path: "/1/",
     contributeUrl: null,
     segments,
+    shareId: null,
     items: [
       {
         id: "folder",
@@ -60,11 +61,12 @@ describe("browse page", () => {
     expect(html.includes('placeholder="Filtrar esta carpeta"')).toBe(filter);
   });
 
-  it("shows the contribute link only when a URL is configured", async () => {
+  it("shows the copy-link action and the contribute link only when a URL is configured", async () => {
     const url = "https://forms.gle/x";
     const without = await render(BrowsePage, { page: directory([], 2) });
     const withUrl = await render(BrowsePage, { page: { ...directory([], 2), contributeUrl: url } });
 
+    expect(without).toContain("Copiar enlace");
     expect(without).not.toContain("Aportar material");
     expect(withUrl).toContain(`href="${url}"`);
     expect(withUrl).toContain("Aportar material");

@@ -2,7 +2,12 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 import { applyMigrations } from "./migrations";
 
-type Bindings = { DB: D1Database; KV: KVNamespace; UNLOCK_LIMITER: RateLimit };
+type Bindings = {
+  DB: D1Database;
+  KV: KVNamespace;
+  UNLOCK_LIMITER: RateLimit;
+  SHARE_LIMITER: RateLimit;
+};
 
 // The state lives on globalThis because the setup file resets the module registry between files.
 const shared = globalThis as {
@@ -47,6 +52,7 @@ function boot() {
         kvNamespaces: ["KV"],
         ratelimits: {
           UNLOCK_LIMITER: { namespace_id: "1001", simple: { limit: 10, period: 60 } },
+          SHARE_LIMITER: { namespace_id: "1002", simple: { limit: 30, period: 60 } },
         },
       }),
     );

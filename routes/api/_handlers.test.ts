@@ -29,6 +29,7 @@ function request(path: string, init?: RequestInit, webhookSecret?: string) {
     DB: bindings().DB,
     KV: bindings().KV,
     UNLOCK_LIMITER: bindings().UNLOCK_LIMITER,
+    SHARE_LIMITER: bindings().SHARE_LIMITER,
     STREAM_SECRET,
     UNLOCK_SECRET,
     WEBHOOK_SECRET: webhookSecret,

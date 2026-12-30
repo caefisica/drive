@@ -14,6 +14,7 @@ const plugins = () =>
 // src/test-support/platform.ts owns the shared boot.
 const bindingTests = [
   "queues/_crawl.test.ts",
+  "routes/_share.test.ts",
   "routes/api/_handlers.test.ts",
   "routes/api/_search.test.ts",
   "src/index-urls.test.ts",
