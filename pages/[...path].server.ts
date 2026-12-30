@@ -9,12 +9,12 @@ export type Props = InferProps<typeof loader>;
 // the keys of the first props it renders, so a key that only some page types carry would be
 // dropped on every later page of another type.
 export const loader = defineHandler(async (c) => {
-  const raw = c.req.param("path") ?? "";
+  const url = new URL(c.req.url);
+  const raw = url.pathname;
   const request = routePage(raw, c.env);
   if (!request) return c.notFound();
 
-  const origin = new URL(c.req.url).origin;
-  const page = await loadPage(request, raw, origin, c.req.header("cookie"), c.env);
+  const page = await loadPage(request, raw, url.origin, c.req.header("cookie"), c.env);
   if (page.type === "not-crawled") throw notCrawledError(c);
   if (page.type === "not-found") return c.notFound();
   return { page };

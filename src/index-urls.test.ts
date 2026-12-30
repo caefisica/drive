@@ -436,4 +436,16 @@ describe.each(kinds)("the index of $name", ({ config, root }) => {
       `/0/Docs${sfx("D1")}/a.txt${sfx("A2")}`,
     ]);
   });
+
+  it("opens a search result whose folder name holds a slash", async () => {
+    await init({ crawled: true });
+    fake.put(folder("P1", "🔬 Cursos/Posgrado", root), file("E1", "examen.txt", "P1"));
+    await runIncrementalSync(0, env as never);
+
+    const [href] = await searchUrls("examen");
+    const response = await request(pathApp, href);
+
+    expect(href).toBe(`/0/${encodeURIComponent("🔬 Cursos/Posgrado")}/examen.txt`);
+    expect(response.status).toBe(200);
+  });
 });
