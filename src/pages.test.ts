@@ -79,6 +79,17 @@ describe("browse page", () => {
     expect(rows[1]).toContain("42.5 KB");
     expect(rows[1]).toContain("2024");
   });
+
+  it("keeps slashes inside their segments in breadcrumb and row links", async () => {
+    const page = directory(["🔬 Cursos/Posgrado", "Actual"], 2);
+    page.items[0] = { ...page.items[0], name: "Cursos/Posgrado", urlName: "Cursos/Posgrado" };
+
+    const html = await render(BrowsePage, { page });
+    const parent = "/1/%F0%9F%94%AC%20Cursos%2FPosgrado/";
+
+    expect(html).toContain(`href="${parent}"`);
+    expect(html).toContain(`href="${parent}Actual/Cursos%2FPosgrado/"`);
+  });
 });
 
 describe("search page", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseUrlName, urlName, urlPath, withUrlNames } from "./url-names";
+import { parseUrlName, parseUrlPath, urlName, urlPath, withUrlNames } from "./url-names";
 
 const file = (id: string, name: string) => ({ id, name });
 
@@ -87,6 +87,44 @@ describe("parseUrlName", () => {
 
       expect(resolved).toEqual([f]);
     }
+  });
+});
+
+describe("parseUrlPath", () => {
+  it("reads back every segment urlPath wrote", () => {
+    const names = ["a/b", "c#d", "e f (dupID: x)", "🔬 Cursos/Posgrado", "100%"];
+
+    expect(parseUrlPath(urlPath(2, names, false))).toEqual({
+      segments: ["2", ...names],
+      isFolder: false,
+    });
+  });
+
+  it("reads a folder's trailing slash", () => {
+    expect(parseUrlPath(urlPath(2, ["a/b"], true))).toEqual({
+      segments: ["2", "a/b"],
+      isFolder: true,
+    });
+  });
+
+  it("keeps an encoded slash inside one segment", () => {
+    expect(parseUrlPath("/0/%F0%9F%94%AC%20Cursos%2FPosgrado/examen.txt")).toEqual({
+      segments: ["0", "🔬 Cursos/Posgrado", "examen.txt"],
+      isFolder: false,
+    });
+  });
+
+  it("decodes once, so a doubly encoded slash stays encoded text", () => {
+    expect(parseUrlPath("/0/a%252Fb")).toEqual({ segments: ["0", "a%2Fb"], isFolder: false });
+  });
+
+  it("rejects malformed percent encoding instead of reading it as another name", () => {
+    expect(parseUrlPath("/0/a%zz")).toBeNull();
+    expect(parseUrlPath("/0/%E0%A4%A")).toBeNull();
+  });
+
+  it("rejects a path that does not start at the root", () => {
+    expect(parseUrlPath("0/a")).toBeNull();
   });
 });
 

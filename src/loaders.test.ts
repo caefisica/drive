@@ -210,6 +210,7 @@ afterEach(async () => {
 describe("page loaders", () => {
   it.each([
     { page: "a drive root", app: () => pathApp, path: "/0/", type: "directory" },
+    { page: "a bare drive root", app: () => pathApp, path: "/0", type: "directory" },
     { page: "a directory", app: () => pathApp, path: "/0/docs/", type: "directory" },
     { page: "a file", app: () => pathApp, path: "/0/docs/readme.txt", type: "file" },
     { page: "the password form", app: () => pathApp, path: "/0/vault/", type: "locked" },
@@ -312,6 +313,17 @@ describe("page loaders", () => {
     expect((await render(pathApp, "/2/")).status).toBe(404);
   });
 
+  it("does not treat malformed percent encoding as a percent sign", async () => {
+    await insertRows(d1, "driveItems", [
+      { id: "percent", name: "%", mimeType: FOLDER, driveIdx: 0, parentId: ROOT },
+    ]);
+
+    expect((await render(pathApp, "/0/%25/")).status).toBe(200);
+    for (const path of ["/0/%/", "/0/%zz/", "/0/%E0%A4%A/"]) {
+      expect((await render(pathApp, path)).status, path).toBe(404);
+    }
+  });
+
   it.each(["/0/docs/.password", "/0/docs/.password%20(dupID:%20secret)"])(
     "answer 404 for %s, the file listings hide",
     async (path) => {
@@ -323,6 +335,7 @@ describe("page loaders", () => {
 
   it.each([
     { page: "a drive root", app: () => pathApp, path: "/0/", names: ["code", "docs", "vault"] },
+    { page: "a bare drive root", app: () => pathApp, path: "/0", names: ["code", "docs", "vault"] },
     {
       page: "a folder page",
       app: () => pathApp,
