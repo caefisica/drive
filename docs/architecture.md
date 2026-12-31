@@ -459,12 +459,30 @@ CTEs, `CROSS JOIN` ordering and JSON parameters stay type-checked instead of
 becoming SQL fragments. The camel-case plugin maps `driveIdx` to `drive_idx`.
 
 This deviates consciously from Void's blessed path, `db` from `void/db`, a
-schema-aware Drizzle client. Drizzle has no recursive CTE support, and the path
-walk and the subtree delete are recursive CTEs, so on `void/db` the most
-delicate queries in the index would become unchecked `sql` text. The simple
-queries, where Drizzle would be typed, are already typed here through the same
-schema. Re-evaluate if Drizzle models recursive CTEs; until then the deviation
-is the type-safe option, not an accident to align away.
+schema-aware Drizzle client. The deviation was re-evaluated in December 2026
+against the installed `void/db`, and the reasons hold:
+
+- Round trips are not one of them. Drizzle's D1 `batch` is a real single-round
+  trip batch over typed results, and `void/db` manages session bookmarks. The
+  one-round-trip page read would survive adoption.
+- Types are. Drizzle models plain CTEs but has no recursive CTE support, so the
+  path walk would become unchecked `sql` text. Kysely type-checks it against the
+  schema today, column references included. The write path is in the same
+  position: `json_each` bulk inserts under the 100-parameter cap, guarded writes
+  and the conditional upsert that preserves a media layout are D1-specific SQL
+  that Drizzle would hold as unchecked text too.
+- Materialized paths do not change the answer. An ancestor-ID column would turn
+  the upward chain into one `IN` lookup and the subtree delete into a prefix
+  delete, but a folder move would then rewrite every descendant's row, an
+  unbounded billed write where the index now writes one row. And the downward
+  walk still cannot use it: resolving URL segments without recursion means
+  reading every same-named row in the drive and finishing in JavaScript, which
+  breaks the read-cost budget on the hot path, or constraining rows by depth,
+  which a shortcut crossing breaks. The walk is recursive because path
+  resolution is recursive.
+
+Re-evaluate if Drizzle models recursive CTEs. Until then the deviation is the
+type-safe and cost-safe option, not an accident to align away.
 
 D1 bills and caps the rows a query reads, and it keeps no table statistics. The
 planner therefore guesses a join order. A guess that put `drive_items` in the
