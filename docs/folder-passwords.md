@@ -78,6 +78,9 @@ the drive's root included. The form posts to `POST /api/unlock`
 | 404    | No password is set for that folder.                                      |
 | 429    | More than 10 attempts in a minute from one IP on that folder.            |
 
+Each PBKDF2 check costs real CPU, so the limit is what keeps password guessing
+from spending the Worker's CPU time.
+
 The cookie is signed with `UNLOCK_SECRET`, is `HttpOnly` and `SameSite=Lax`, and
 lists every folder the visitor has unlocked. It expires 24 hours after the
 latest unlock, and that expiry covers every folder it lists. Rotating

@@ -1,9 +1,7 @@
 import { defineHandler } from "void";
 
-// Each crawl of a folder page reads its rows from D1. In December 2026 GPTBot and ClaudeBot made
-// most of the site's 28,000 daily requests, and drive-db reached 4M of the account's 5M daily row
-// reads, so Cloudflare mailed a usage warning every day. These crawlers honor robots.txt.
-// Search engines stay allowed, except for the API.
+// Each crawl of a folder page reads its rows from D1, and the account caps the rows read a day.
+// These crawlers honor robots.txt. Search engines stay allowed, except for the API.
 const AI_CRAWLERS = [
   "GPTBot",
   "ChatGPT-User",

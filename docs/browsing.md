@@ -1,7 +1,7 @@
 # Browsing
 
 What a visitor sees at each URL. The code path is in
-[Architecture](architecture.md#viewing-a-path).
+[Architecture](architecture.md#a-page-read).
 
 ## URLs
 

@@ -4,25 +4,129 @@ Folder pages and search read the `drive_items` table in D1
 ([db/schema.ts](../db/schema.ts)). Two paths write to it:
 [src/server/sync/sync-crawl.ts](../src/server/sync/sync-crawl.ts) and
 [src/server/sync/sync-feed.ts](../src/server/sync/sync-feed.ts). Both write rows
-through [src/server/sync/sync-rows.ts](../src/server/sync/sync-rows.ts). The
-`sync_state` table holds one row per drive;
-[Architecture](architecture.md#sync_state) describes its columns and statuses.
+through [src/server/sync/sync-rows.ts](../src/server/sync/sync-rows.ts).
 
 | Path        | Trigger                        | Writes                                  |
 | ----------- | ------------------------------ | --------------------------------------- |
 | Crawl queue | A message on the `crawl` queue | Rows for every folder of a drive.       |
 | Incremental | Cron, or a Drive webhook       | Files that changed since the last sync. |
 
-The rows hold no URL. See
-[what the index stores](architecture.md#what-the-index-stores). The paths may
-run concurrently. The [concurrency rule](architecture.md#concurrency-rule)
-describes how they avoid conflicting writes.
-
 A new drive needs no setup. The first cron tick or webhook for it queues a crawl
 that indexes every folder, and later ticks apply only what changed. Until the
 crawl has read every folder, the drive's home and folder pages answer 503 with
 an error page that asks the visitor to come back in a few minutes
 ([listing.ts](../src/server/catalog/listing.ts)).
+
+`syncDrive` ([src/server/sync/drive-sync.ts](../src/server/sync/drive-sync.ts))
+is the entry point for both paths. The cron (`crons/sync.ts`) and the webhook
+(`routes/api/webhook/[driveIdx].ts`) call it. It runs an incremental sync when
+the drive has a page token and no crawl runs. Otherwise it queues the crawl's
+`start` message, or the next `step` of a crawl that went silent.
+
+## What the index stores
+
+A `drive_items` row holds only what Drive says about one file: its ID, parent,
+raw name, kind, size and modification time. An MP4's row also holds its
+`media_layout`, which the upsert clears when the file's type, size, modification
+time or shortcut target changes, and keeps through a rename or a move. No row
+holds a URL, a path or a suffix. The path of a file below a folder that was
+renamed or moved is correct the moment that folder's row changes.
+
+A shortcut has a row of its own. Its `mime_type` is its target's, and
+`shortcut_target_id` holds the target's ID. A listing shows the shortcut as its
+target and links to it by its own name. Opening it shows the target's content,
+and a shortcut to a folder lists the target's files. The crawl does not follow a
+shortcut, so a target outside the drive's tree lists nothing unless the crawl
+reaches it through its own parents.
+
+## Concurrency rule
+
+Three writers touch `drive_items`: the cron, the webhook and the crawl queue.
+The cron and the webhook both run the change feed. Each writer inserts or
+updates a row as a function of one file, takes nothing from any other row, and
+computes no URL. Whichever order they interleave in, no two files get the same
+URL name and no file gets another file's URL.
+
+The feed and the crawl never write at the same time. `sync_state.status` holds
+which one runs, and the feed does not start while it is `crawling`. A crawl
+takes the change token before it lists any folder and replays the feed from it
+when it ends. A change made while the crawl ran is therefore applied after every
+listing, however late a step wrote its folder, and a move or a removal wins
+without comparing times.
+
+Each write checks, in the statement itself, that the drive's state is still the
+one its writer read: the same `page_token` while `syncing`, or the same `epoch`
+while `crawling`. A D1 batch runs every statement even when an earlier one
+matched no row, so a check in one statement would not stop the rest. A feed page
+that a new crawl overtook, or a step of a crawl that a new one replaced, writes
+nothing.
+
+Each crawl raises `sync_state.epoch`, and its messages carry that number. A step
+deletes the children of the folders it listed that the listing lacks: files
+deleted, trashed or moved out of the tree. When the crawl ends it deletes the
+rows the root no longer reaches, which are the contents of deleted folders and
+files the feed wrote outside the root. Both the crawl and the feed update a row
+only when a field differs, because D1 bills every row written.
+
+The feed deletes the row of a removed or trashed file, with the rows stored
+under it. It also deletes a row whose file is now named `.password`, and writes
+no row for such a file, because listings and search hide it.
+
+A folder page shows a change once the feed has applied it: at the next cron tick
+(every 15 minutes), or at once when a webhook arrives.
+
+## sync_state
+
+The `sync_state` table holds one row per drive.
+
+| Column             | Meaning                                                                  |
+| ------------------ | ------------------------------------------------------------------------ |
+| `page_token`       | Cursor into the change feed. Null until a crawl has started.             |
+| `last_synced_at`   | When an incremental sync last finished.                                  |
+| `crawled_at`       | When a crawl last ended. Null until the first one has.                   |
+| `epoch`            | The number of the drive's latest crawl. See the concurrency rule.        |
+| `crawl_touched_at` | When a crawl was last claimed, started or advanced. Null when none runs. |
+| `root_id`          | The real ID of the drive's root, stored by the crawl's `start`.          |
+| `status`           | One of the values below.                                                 |
+
+`root_id` exists because Google reports a My Drive's real root ID, not the
+`root` alias, as the parent of its top-level files, and `drive_items` rows match
+on the real ID. The crawl's `start` asks Google for it with `resolveFolderId`
+and stores it with the crawl's first state. Pages and search read it with the
+rest of the drive's state and never ask Google. A drive whose row lacks it
+answers as not crawled. A shared drive's `rootId` is its real ID already. If the
+refresh token at a drive id is replaced by one for a different account, re-crawl
+the drive: the stored root and every indexed row belong to the old account.
+
+`crawled_at` decides what a page does. While it is null, folder pages answer 503
+with a message, because the index is partial. A later crawl leaves it set, so
+pages keep serving the previous crawl's rows until it ends. The crawl keeps one
+`crawl_pending` row per folder still to list. The `start` inserts the root. A
+`step` removes the folders it listed and inserts their subfolders in one batch.
+
+### Statuses
+
+| Status     | Written by                                                       | Meaning                                                  |
+| ---------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `idle`     | Column default. `runIncrementalSync` when it finishes.           | No work in progress.                                     |
+| `crawling` | `syncDrive` when it claims a crawl. Kept until the crawl ends.   | A crawl is queued or running.                            |
+| `syncing`  | `runIncrementalSync` when it starts, also at the end of a crawl. | An incremental sync is applying changes.                 |
+| `error`    | `runIncrementalSync` when it throws.                             | The last incremental sync failed. The next tick retries. |
+
+### When a crawl message is queued
+
+`syncDrive` claims a crawl in one SQL statement, so overlapping ticks and
+webhooks queue one message. It claims when the drive is in `DRIVES` and either:
+
+1. The drive has no `page_token` and no crawl runs. It queues `start`.
+2. A crawl runs and `crawl_touched_at` is missing or at least 15 minutes old,
+   because a message failed 3 times or was lost. It queues `start` if the crawl
+   has no token yet, or else a `step` of the current `epoch`, which resumes from
+   the folders still pending.
+
+Every start and step touches `crawl_touched_at`, so a crawl that moves is never
+claimed twice. If the queue send fails, the claim is released and the next tick
+retries.
 
 ## Crawl queue
 
@@ -42,9 +146,9 @@ is acknowledged and dropped.
 ```
 
 - `start` looks up the drive's root, so a My Drive configured as `root` starts
-  at its real ID ([`sync_state.root_id`](architecture.md#sync_state)), and takes
-  Drive's current change token. One batch stores both, raises the drive's
-  `epoch` by one and puts the root alone on the `crawl_pending` list.
+  at its real ID ([`sync_state.root_id`](#sync_state)), and takes Drive's
+  current change token. One batch stores both, raises the drive's `epoch` by one
+  and puts the root alone on the `crawl_pending` list.
 - `step` lists the children of up to 20 pending folders with one Drive query.
   One batch deletes the stored children of those folders that the listing lacks,
   inserts new children and updates the rows that differ from the listing, takes
@@ -55,11 +159,6 @@ is acknowledged and dropped.
 - The step that finds the list empty ends the crawl. It deletes the rows the
   root no longer reaches, such as the contents of a folder a step found deleted,
   sets `crawled_at` and replays the change feed from the token the start took.
-
-`syncDrive` queues `start` for a drive that has no change token. The
-[conditions](architecture.md#when-a-crawl-message-is-queued) keep overlapping
-ticks and webhooks from queuing it twice and resume a crawl whose message was
-lost.
 
 Crawl a drive again by clearing its change token. The next cron tick queues
 `start`. `0` is the drive's index:
@@ -74,10 +173,11 @@ changes made meanwhile show when the crawl ends.
 
 ## Layouts pass
 
-The stream route serves an MP4 with `moov` at the end as its
-[faststart view](architecture.md#viewing-a-path), which needs the file's layout.
-The layouts pass stores each layout in `drive_items.media_layout` before anyone
-views the file ([media-layouts.ts](../src/server/media/media-layouts.ts)).
+The stream route serves an MP4 with `moov` at the end as its faststart view,
+which needs the file's layout
+([media-layout.ts](../src/server/media/media-layout.ts)). The layouts pass
+stores each layout in `drive_items.media_layout` before anyone views the file
+([media-layouts.ts](../src/server/media/media-layouts.ts)).
 
 - After `syncDrive`, each cron tick checks the partial index
   `idx_di_layout_pending` for an MP4, QuickTime or M4A row of the drive with no
