@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
 
-import { fileLink, isDriveId } from "#src/services/file-link";
-import { getUnlockedFolders } from "#src/services/folder-access";
+import { fileLink, isDriveId } from "#src/server/catalog/file-link";
+import { getUnlockedFolders } from "#src/server/access/folder-access";
 
 // A stable link to a Drive ID. A rename or a move changes the browse path, not this link.
 export const GET = defineHandler(async (c) => {

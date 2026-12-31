@@ -1,9 +1,9 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 
-import { getDrive } from "#src/config";
-import { getUnlockedFolders } from "#src/services/folder-access";
-import { MIN_QUERY_LENGTH, parseSearchRequest, searchIndex } from "#src/services/search";
+import { getDrive } from "#src/server/platform/config";
+import { getUnlockedFolders } from "#src/server/access/folder-access";
+import { MIN_QUERY_LENGTH, parseSearchRequest, searchIndex } from "#src/server/search/search";
 
 export type Props = InferProps<typeof loader>;
 

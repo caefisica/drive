@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Link } from "@void/vue";
-import ActionControl from "#src/components/ActionControl.vue";
-import ListPanel from "#src/components/ListPanel.vue";
-import PageHeader from "#src/components/PageHeader.vue";
-import { formatSize } from "#src/format";
-import { KIND_DISPLAY } from "#src/kind-display";
+import ActionControl from "#src/client/design-system/ActionControl.vue";
+import ListPanel from "#src/client/design-system/ListPanel.vue";
+import PageHeader from "#src/client/design-system/PageHeader.vue";
+import { formatSize } from "#src/shared/format";
+import { KIND_DISPLAY } from "#src/shared/kind-display";
 import type { Props } from "./search.server";
 
 const props = defineProps<Props>();

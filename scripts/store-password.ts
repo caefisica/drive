@@ -1,7 +1,7 @@
 import type { CloudEnv } from "void";
 
-import { getDrive, parseDriveIdx } from "../src/config";
-import { hashPassword } from "../src/services/crypto";
+import { getDrive, parseDriveIdx } from "#src/server/platform/config";
+import { hashPassword } from "#src/server/access/crypto";
 import { executeRemoteD1, withLocalD1 } from "./d1";
 
 export type StorePasswordOptions = {

@@ -2,9 +2,9 @@
 
 Folder pages and search read the `drive_items` table in D1
 ([db/schema.ts](../db/schema.ts)). Two paths write to it:
-[src/services/sync-crawl.ts](../src/services/sync-crawl.ts) and
-[src/services/sync-feed.ts](../src/services/sync-feed.ts). Both write rows
-through [src/services/sync-rows.ts](../src/services/sync-rows.ts). The
+[src/server/sync/sync-crawl.ts](../src/server/sync/sync-crawl.ts) and
+[src/server/sync/sync-feed.ts](../src/server/sync/sync-feed.ts). Both write rows
+through [src/server/sync/sync-rows.ts](../src/server/sync/sync-rows.ts). The
 `sync_state` table holds one row per drive;
 [Architecture](architecture.md#sync_state) describes its columns and statuses.
 
@@ -22,7 +22,7 @@ A new drive needs no setup. The first cron tick or webhook for it queues a crawl
 that indexes every folder, and later ticks apply only what changed. Until the
 crawl has read every folder, the drive's home and folder pages answer 503 with
 an error page that asks the visitor to come back in a few minutes
-([listing.ts](../src/services/listing.ts)).
+([listing.ts](../src/server/catalog/listing.ts)).
 
 ## Crawl queue
 
@@ -77,7 +77,7 @@ changes made meanwhile show when the crawl ends.
 The stream route serves an MP4 with `moov` at the end as its
 [faststart view](architecture.md#viewing-a-path), which needs the file's layout.
 The layouts pass stores each layout in `drive_items.media_layout` before anyone
-views the file ([media-layouts.ts](../src/services/media-layouts.ts)).
+views the file ([media-layouts.ts](../src/server/media/media-layouts.ts)).
 
 - After `syncDrive`, each cron tick checks the partial index
   `idx_di_layout_pending` for an MP4, QuickTime or M4A row of the drive with no
@@ -119,7 +119,7 @@ stored token.
 The feed names a folder moved into the drive, but none of the files already
 inside it. After a page is written, the feed queues one `subtree` message per 20
 folders the page stored that the index did not hold before
-([sync-subtree.ts](../src/services/sync-subtree.ts)). A `subtree` step lists
+([sync-subtree.ts](../src/server/sync/sync-subtree.ts)). A `subtree` step lists
 those folders with one Drive query, writes their children, and queues `subtree`
 messages for the subfolders it found, so the folder fills one level a step. A
 step writes nothing while a crawl runs, since the crawl lists the same folders,

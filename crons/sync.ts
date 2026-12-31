@@ -1,8 +1,8 @@
 import { defineScheduled } from "void";
 
-import { getDrives } from "#src/config";
-import { syncDrive } from "#src/services/drive-sync";
-import { queueLayouts } from "#src/services/media-layouts";
+import { getDrives } from "#src/server/platform/config";
+import { syncDrive } from "#src/server/sync/drive-sync";
+import { queueLayouts } from "#src/server/media/media-layouts";
 
 export const cron = "*/15 * * * *";
 

@@ -1,9 +1,9 @@
 import { defineHandler } from "void";
 
-import { isDriveIdx } from "#src/config";
-import { isDriveId, findFile } from "#src/services/file-link";
-import { getUnlockedFolders } from "#src/services/folder-access";
-import { createShareLink } from "#src/services/share-links";
+import { isDriveIdx } from "#src/server/platform/config";
+import { isDriveId, findFile } from "#src/server/catalog/file-link";
+import { getUnlockedFolders } from "#src/server/access/folder-access";
+import { createShareLink } from "#src/server/share/share-links";
 
 // First share of an indexed object. The object id alone is not enough: file IDs are unique only
 // within a drive. Existence, reachability and folder locks are checked against the index before a

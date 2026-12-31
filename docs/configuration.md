@@ -33,7 +33,8 @@ link.
 ## DRIVES
 
 `DRIVES` is a JSON array. Each entry describes one drive. The type is
-`DriveConfig` in [src/config.ts](../src/config.ts).
+`DriveConfig` in
+[src/server/platform/config.ts](../src/server/platform/config.ts).
 
 ```json
 [
@@ -84,7 +85,7 @@ link.
 
 For a `shared_drive`, listing, change and start-token requests carry the drive
 ID, so Google scopes them to that drive
-([src/integrations/google-drive.ts](../src/integrations/google-drive.ts)).
+([src/server/integrations/google-drive.ts](../src/server/integrations/google-drive.ts)).
 
 The app only reads from Drive. Authorize the refresh token with a read-only
 scope such as `https://www.googleapis.com/auth/drive.readonly`.
@@ -98,9 +99,9 @@ takes its position in the array. Changing a drive's id breaks its old links and
 detaches it from its stored rows, so the next crawl rebuilds them. Give a new
 drive an explicit id when you reorder the list.
 
-[src/config.ts](../src/config.ts) rejects the list when an id is not a whole
-number or two drives share one. Every request that reads `DRIVES` then answers
-500, and the log names the reason.
+[src/server/platform/config.ts](../src/server/platform/config.ts) rejects the
+list when an id is not a whole number or two drives share one. Every request
+that reads `DRIVES` then answers 500, and the log names the reason.
 
 Page URLs and the API routes accept only a plain non-negative integer id, with
 no sign, leading zero or fraction. A page answers 404 to another form, and an

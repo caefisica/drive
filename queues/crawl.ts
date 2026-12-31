@@ -1,8 +1,8 @@
 import { defineQueue } from "void";
 import { queues } from "void/queues";
-import { layoutsStep } from "#src/services/media-layouts";
-import { crawlStep, startCrawl, type CrawlMessage } from "#src/services/sync-crawl";
-import { subtreeStep } from "#src/services/sync-subtree";
+import { layoutsStep } from "#src/server/media/media-layouts";
+import { crawlStep, startCrawl, type CrawlMessage } from "#src/server/sync/sync-crawl";
+import { subtreeStep } from "#src/server/sync/sync-subtree";
 
 export const maxBatchSize = 1;
 export const maxBatchTimeout = 30;

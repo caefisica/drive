@@ -9,22 +9,10 @@ import UnoCSS from "unocss/vite";
 const plugins = () =>
   process.env["VITEST"] ? [UnoCSS(), ...voidVue()] : [voidPlugin(), UnoCSS(), ...voidVue()];
 
-// These tests call D1 and KV. Files in this project share a worker without isolation,
-// so the platform proxy boots once per worker instead of once per file.
-// src/test-support/platform.ts owns the shared boot.
-const bindingTests = [
-  "queues/_crawl.test.ts",
-  "routes/_share.test.ts",
-  "routes/api/_handlers.test.ts",
-  "routes/api/_search.test.ts",
-  "src/index-urls.test.ts",
-  "src/integrations/google-drive.test.ts",
-  "src/loaders.test.ts",
-  "src/services/drive-sync.test.ts",
-  "src/services/listing.test.ts",
-  "src/services/media-layouts.test.ts",
-  "src/services/read-cost.test.ts",
-];
+// Tests under tests/bindings call D1 and KV. Files in this project share a worker without
+// isolation, so the platform proxy boots once per worker instead of once per file.
+// tests/support/platform.ts owns the shared boot.
+const bindingTests = "tests/bindings/**/*.test.ts";
 
 export default defineConfig({
   plugins: lazyPlugins(plugins),
@@ -34,15 +22,16 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          exclude: [...configDefaults.exclude, ...bindingTests],
+          include: ["tests/**/*.test.ts"],
+          exclude: [...configDefaults.exclude, bindingTests],
         },
       },
       {
         extends: true,
         test: {
           name: "bindings",
-          include: bindingTests,
-          setupFiles: ["src/test-support/platform-setup.ts"],
+          include: [bindingTests],
+          setupFiles: ["tests/support/platform-setup.ts"],
           isolate: false,
           // Each worker boots one workerd and serves every file it is given. The unit project
           // starts workerd too, so the two do not run at the same time.
@@ -77,6 +66,66 @@ export default defineConfig({
         files: ["routes/**/*", "db/**/*", "src/**/*", "crons/**/*", "queues/**/*"],
         rules: {
           "no-console": "off",
+        },
+      },
+      {
+        files: ["pages/**/*", "routes/**/*", "crons/**/*", "queues/**/*", "src/**/*"],
+        rules: {
+          "no-restricted-imports": ["error", { paths: ["drizzle-orm", "drizzle-orm/sqlite-core"] }],
+        },
+      },
+      // A later override replaces the same rule for a file, so each boundary override repeats
+      // the Drizzle restriction instead of inheriting the one above.
+      {
+        files: ["src/client/**/*", "pages/**/*.vue"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: ["drizzle-orm", "drizzle-orm/sqlite-core"],
+              patterns: [
+                "#src/server/**",
+                "../src/server/**",
+                "../../src/server/**",
+                "../server/**",
+                "../../server/**",
+                "../../../server/**",
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/shared/**/*"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: ["drizzle-orm", "drizzle-orm/sqlite-core"],
+              patterns: [
+                "#src/client/**",
+                "#src/server/**",
+                "../server/**",
+                "../client/**",
+                "../../server/**",
+                "../../client/**",
+                "../../../server/**",
+                "../../../client/**",
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/server/**/*"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: ["drizzle-orm", "drizzle-orm/sqlite-core"],
+              patterns: ["#src/client/**", "../client/**", "../../client/**", "../../../client/**"],
+            },
+          ],
         },
       },
     ],

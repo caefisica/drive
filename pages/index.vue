@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Props } from "./index.server";
-import BrowsePage from "#src/components/BrowsePage.vue";
-import StatusState from "#src/components/StatusState.vue";
+import BrowsePage from "#src/client/browse/BrowsePage.vue";
+import StatusState from "#src/client/design-system/StatusState.vue";
 
 defineProps<Props>();
 </script>

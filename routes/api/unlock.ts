@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
-import { isDriveIdx } from "#src/config";
-import { signUnlockCookie, type UnlockEntry } from "#src/services/crypto";
-import { checkPassword, getUnlockedFolders } from "#src/services/folder-access";
+import { isDriveIdx } from "#src/server/platform/config";
+import { signUnlockCookie, type UnlockEntry } from "#src/server/access/crypto";
+import { checkPassword, getUnlockedFolders } from "#src/server/access/folder-access";
 
 export const POST = defineHandler(async (c) => {
   const body = (await c.req.json().catch(() => null)) as {

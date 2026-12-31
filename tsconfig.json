@@ -17,6 +17,7 @@
     "db/**/*.ts",
     "src/**/*.ts",
     "src/**/*.vue",
+    "tests/**/*.ts",
     "env.ts"
   ],
   "exclude": ["scripts"]

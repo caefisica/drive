@@ -5,8 +5,8 @@ export const layout = false;
 
 <script setup lang="ts">
 import "virtual:uno.css";
-import "../../src/styles/app.css";
-import MediaPlayer from "#src/components/MediaPlayer.vue";
+import "../../src/client/styles/app.css";
+import MediaPlayer from "#src/client/viewers/MediaPlayer.vue";
 import type { Props } from "./[fileId].server";
 
 const props = defineProps<Props>();

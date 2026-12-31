@@ -1,8 +1,9 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 
-import { loadEmbed, type EmbedPage } from "#src/services/embed";
-import { isDriveId } from "#src/services/file-link";
+import type { EmbedPage } from "#src/shared/view-models";
+import { loadEmbed } from "#src/server/browse/embed";
+import { isDriveId } from "#src/server/catalog/file-link";
 
 export type Props = InferProps<typeof loader>;
 

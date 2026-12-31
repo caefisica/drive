@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import "virtual:uno.css";
-import "../src/styles/app.css";
+import "../src/client/styles/app.css";
 import { useNavigation, useRouter } from "@void/vue";
-import ActionControl from "#src/components/ActionControl.vue";
-import TextField from "#src/components/TextField.vue";
-import { reloadOnStaleChunk } from "../src/stale-chunks";
+import ActionControl from "#src/client/design-system/ActionControl.vue";
+import TextField from "#src/client/design-system/TextField.vue";
+import { reloadOnStaleChunk } from "../src/client/runtime/stale-chunks";
 
 // The server cannot know the theme; the head script in void.config.ts sets it before paint.
 const theme = ref<"dark" | "light">("dark");

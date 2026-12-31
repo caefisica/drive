@@ -3,7 +3,8 @@
   "imports": {
     "#src/*.vue": "./src/*.vue",
     "#src/*": "./src/*.ts",
-    "#db/*": "./db/*.ts"
+    "#db/*": "./db/*.ts",
+    "#test/*": "./tests/*.ts"
   },
   "scripts": {
     "postinstall": "vp config",

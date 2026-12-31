@@ -1,9 +1,10 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
-import { getDrives } from "#src/config";
-import { pageHead } from "#src/page-meta";
-import { notCrawledError } from "#src/services/listing";
-import { loadPage, type ShownPage } from "#src/services/page";
+import type { ShownPage } from "#src/shared/view-models";
+import { pageHead } from "#src/server/browse/page-meta";
+import { loadPage } from "#src/server/browse/page";
+import { notCrawledError } from "#src/server/catalog/listing";
+import { getDrives } from "#src/server/platform/config";
 
 export type Props = InferProps<typeof loader>;
 

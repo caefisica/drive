@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import ActionControl from "#src/components/ActionControl.vue";
-import StatusState from "#src/components/StatusState.vue";
+import ActionControl from "#src/client/design-system/ActionControl.vue";
+import StatusState from "#src/client/design-system/StatusState.vue";
 </script>
 
 <template>

@@ -14,18 +14,22 @@ migrations to a local database and serves on the port it prints.
 
 ## Layout
 
-| Path          | Holds                                                               |
-| ------------- | ------------------------------------------------------------------- |
-| `pages/`      | Vue pages with a `.server.ts` loader each.                          |
-| `routes/`     | HTTP handlers under `/api`.                                         |
-| `middleware/` | Request middleware that runs before every page and route.           |
-| `crons/`      | Scheduled jobs.                                                     |
-| `queues/`     | Queue consumers.                                                    |
-| `src/`        | Config parsing, the Drive client, sync, crypto, and Vue components. |
-| `db/`         | Drizzle schema and SQL migrations.                                  |
-| `scripts/`    | Operator scripts run with Bun.                                      |
+| Path          | Holds                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `pages/`      | Vue pages with a `.server.ts` loader each.                                                                                |
+| `routes/`     | HTTP handlers under `/api`.                                                                                               |
+| `middleware/` | Request middleware that runs before every page and route.                                                                 |
+| `crons/`      | Scheduled jobs.                                                                                                           |
+| `queues/`     | Queue consumers.                                                                                                          |
+| `src/shared/` | Runtime-agnostic constants, URL rules, file kinds, formatting and page view models.                                       |
+| `src/client/` | Vue components grouped by ownership: design system, browse, viewers, access and share.                                    |
+| `src/server/` | Application modules grouped by ownership: catalog, browse, search, share, access, media, sync, platform and integrations. |
+| `db/`         | Drizzle schema and SQL migrations.                                                                                        |
+| `scripts/`    | Operator scripts run with Bun.                                                                                            |
+| `tests/`      | Tests and their support code, outside the production and framework directories.                                           |
 
-[Architecture](architecture.md) describes how they fit together.
+[Architecture](architecture.md) describes how they fit together and the import
+boundaries lint enforces.
 
 ## Checks
 
@@ -53,22 +57,28 @@ usually means the client did not hydrate.
 The pre-commit hook runs `vp staged`, which runs `vp check --fix` on staged
 files ([vite.config.ts](../vite.config.ts)).
 
-Tests sit next to the code as `*.test.ts`. Files in `routes/` start with `_` so
-Void does not serve them as routes. Most run against a local D1 database and KV
-that Miniflare provides, with the migrations applied. The Drive is either mocked
-or the in-memory [fake Drive](../src/test-support/fake-drive.ts).
-[src/index-urls.test.ts](../src/index-urls.test.ts) runs the crawl consumer, the
-cron, the webhook, the page loaders and search together against the fake Drive,
-with the writers interleaved.
-[src/services/read-cost.test.ts](../src/services/read-cost.test.ts) counts the
-rows D1 reports read for each hot request. A query that scans the drive fails
-it. A new test file that needs D1 or KV goes in the `bindingTests` list of
-[vite.config.ts](../vite.config.ts). [src/pages.test.ts](../src/pages.test.ts)
+Tests live under `tests/`, outside `src/` and the framework-owned `pages/` and
+`routes/` trees. `tests/unit/` holds pure unit tests, `tests/render/` renders
+components from view models, `tests/bindings/` holds tests that need D1 or KV,
+`tests/scripts/` runs operator scripts, and `tests/support/` holds the helpers
+they share. The binding project is selected by directory in
+[vite.config.ts](../vite.config.ts), so a new `tests/bindings/**/*.test.ts` file
+joins it without a manual list.
+
+Binding tests run against a local D1 database and KV that Miniflare provides,
+with the migrations applied. The Drive is either mocked or the in-memory
+[fake Drive](../tests/support/fake-drive.ts).
+[tests/bindings/flows/index-urls.test.ts](../tests/bindings/flows/index-urls.test.ts)
+runs the crawl consumer, the cron, the webhook, the page loaders and search
+together against the fake Drive, with the writers interleaved.
+[tests/bindings/performance/read-cost.test.ts](../tests/bindings/performance/read-cost.test.ts)
+counts the rows D1 reports read for each hot request. A query that scans the
+drive fails it. [tests/render/pages.test.ts](../tests/render/pages.test.ts)
 renders the browse and search pages to HTML with Vue's server renderer, from a
 view model, with no D1.
-[scripts/set-password.test.ts](../scripts/set-password.test.ts) runs the script
-itself, so `bun` must be on the `PATH`. The script tests apply the migrations to
-a local D1 database in a temporary directory through Miniflare.
+[tests/scripts/set-password.test.ts](../tests/scripts/set-password.test.ts) runs
+the script itself, so `bun` must be on the `PATH`. The script tests apply the
+migrations to a local D1 database in a temporary directory through Miniflare.
 
 ## Database changes
 

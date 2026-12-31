@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
 
-import { getUnlockedFolders } from "#src/services/folder-access";
-import { parseSearchRequest, searchIndex } from "#src/services/search";
+import { getUnlockedFolders } from "#src/server/access/folder-access";
+import { parseSearchRequest, searchIndex } from "#src/server/search/search";
 
 export const GET = defineHandler(async (c) => {
   const request = parseSearchRequest(c.req.query("q"), c.req.query("d"), c.env);

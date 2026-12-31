@@ -8,7 +8,7 @@ import {
 
 export default defineConfig({
   presets: [
-    // Dark is the default theme; `data-theme="light"` on the root turns it off (src/styles/app.css).
+    // Dark is the default theme; `data-theme="light"` on the root turns it off (src/client/styles/app.css).
     presetWind4({
       dark: { dark: ':root:not([data-theme="light"])', light: ':root[data-theme="light"]' },
     }),

@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
-import { parseDriveIdx } from "#src/config";
-import { exportWorkspaceFile } from "#src/integrations/google-drive";
-import { verifyStreamToken } from "#src/services/crypto";
+import { parseDriveIdx } from "#src/server/platform/config";
+import { exportWorkspaceFile } from "#src/server/integrations/google-drive";
+import { verifyStreamToken } from "#src/server/access/crypto";
 
 const FAILURES = {
   "not-found": { error: "file not found", status: 404 },

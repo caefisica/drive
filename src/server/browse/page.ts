@@ -1,0 +1,139 @@
+import type { CloudEnv } from "void";
+
+import { getFileKind, OFFICE_VIEWER_LIMIT, type FileKind } from "#src/shared/file-kind";
+import { parseUrlPath, urlPath } from "#src/shared/url-names";
+import type { ListedFile, PageNeighbour, PageResult } from "#src/shared/view-models";
+import { signStreamToken } from "#src/server/access/crypto";
+import { firstLockedFolder, getUnlockedFolders } from "#src/server/access/folder-access";
+import { renderPreview } from "#src/server/browse/preview";
+import { readPath } from "#src/server/catalog/listing";
+import {
+  hasPdfPreview,
+  isWorkspaceFile,
+  WORKSPACE_EXTENSION,
+} from "#src/server/integrations/google-drive";
+import { getDrive, getDrives, parseDriveIdx, summarizeDrive } from "#src/server/platform/config";
+
+export type PageRequest = { driveIdx: number; segments: string[]; isDirectory: boolean };
+
+// A browse URL is `/<id>/<name>/<name>...`; a trailing slash or a bare drive asks for a folder.
+export function routePage(raw: string, env: CloudEnv["Bindings"]): PageRequest | null {
+  const parsed = parseUrlPath(raw);
+  if (!parsed || parsed.segments.length === 0) return null;
+
+  const id = parseDriveIdx(parsed.segments[0]);
+  if (id === null || !getDrive(id, env)) return null;
+
+  return {
+    driveIdx: id,
+    segments: parsed.segments.slice(1),
+    isDirectory: parsed.isFolder || parsed.segments.length === 1,
+  };
+}
+
+// The value lands in an href, so anything but an https URL (a `javascript:` URL, a typo) shows no
+// link.
+function contributeUrl(raw: string | undefined): string | null {
+  return raw && URL.canParse(raw) && new URL(raw).protocol === "https:" ? raw : null;
+}
+
+// The files of the same kind in the file's folder, in listing order, so a class's videos or a
+// gallery's images play one after another. `position` counts from 1.
+function neighbours(
+  listing: ListedFile[],
+  fileId: string,
+  kind: FileKind,
+  driveIdx: number,
+  parentSegments: string[],
+): { position: number; total: number; previous: PageNeighbour | null; next: PageNeighbour | null } {
+  const same = listing.filter((item) => getFileKind(item.mimeType) === kind);
+  const at = same.findIndex((item) => item.id === fileId);
+  const link = (item: ListedFile | undefined): PageNeighbour | null =>
+    item
+      ? { name: item.name, href: urlPath(driveIdx, [...parentSegments, item.urlName], false) }
+      : null;
+  return {
+    position: at + 1,
+    total: same.length,
+    previous: at > 0 ? link(same[at - 1]) : null,
+    next: at >= 0 ? link(same[at + 1]) : null,
+  };
+}
+
+// Microsoft's viewer fetches the file itself, so it needs an absolute URL. It fetches once, when
+// the page opens, so the stream token's expiry does not cut a long view short.
+function officeViewerUrl(
+  file: Pick<ListedFile, "mimeType" | "size">,
+  streamUrl: string,
+  origin: string,
+): string | null {
+  const limit = OFFICE_VIEWER_LIMIT[file.mimeType];
+  if (!limit || !file.size || file.size > limit) return null;
+  const src = encodeURIComponent(new URL(streamUrl, origin).href);
+  return `https://view.officeapps.live.com/op/embed.aspx?src=${src}`;
+}
+
+// The view model of one browse page: a password gate, a folder or a file. `path` is the URL the
+// page answers, so the gate can send the visitor back to it; `origin` is the site's own.
+export async function loadPage(
+  { driveIdx, segments, isDirectory }: PageRequest,
+  path: string,
+  origin: string,
+  cookie: string | undefined,
+  env: CloudEnv["Bindings"],
+): Promise<PageResult> {
+  const drives = getDrives(env);
+  const drive = getDrive(driveIdx, env);
+  if (!drive) return { type: "not-found" as const };
+
+  const [resolved, unlocked] = await Promise.all([
+    readPath(driveIdx, segments, env, { list: isDirectory ? "folder" : "parent" }),
+    getUnlockedFolders(cookie, env.UNLOCK_SECRET),
+  ]);
+  if (resolved.status !== "found") return { type: resolved.status };
+
+  const frame = {
+    drives: drives.map(summarizeDrive),
+    drive: summarizeDrive(drive),
+    driveIdx,
+    path,
+    contributeUrl: contributeUrl(env.CONTRIBUTE_URL),
+  };
+
+  const lockedId = firstLockedFolder(driveIdx, resolved.ids, resolved.protectedIds, unlocked);
+  if (lockedId) return { type: "locked" as const, ...frame, folderId: lockedId, segments };
+
+  const { finalId, item: file, listing } = resolved;
+
+  // A path of no segment, the only one with no item, is always a folder, so it has a listing.
+  if (isDirectory || !file) {
+    const items = (listing ?? []).map((item) => ({ ...item, kind: getFileKind(item.mimeType) }));
+    return { type: "directory" as const, ...frame, segments, items, shareId: file?.id ?? null };
+  }
+
+  const kind = getFileKind(file.mimeType);
+  const token = encodeURIComponent(await signStreamToken(finalId, driveIdx, env.STREAM_SECRET));
+  const query = `?d=${driveIdx}&t=${token}`;
+
+  // A failed preview still serves the page, with the download.
+  const renderedHtml = await renderPreview(driveIdx, { ...file, id: finalId, kind }, env).catch(
+    () => null,
+  );
+
+  const parentSegments = segments.slice(0, -1);
+  const streamUrl = `/api/stream/${finalId}${query}`;
+  return {
+    type: "file" as const,
+    ...frame,
+    segments: parentSegments,
+    shareId: file.id,
+    file: { ...file, kind },
+    neighbours: neighbours(listing ?? [], file.id, kind, driveIdx, parentSegments),
+    streamUrl,
+    exportUrl: isWorkspaceFile(file.mimeType) ? `/api/export/${finalId}${query}` : null,
+    exportExt: WORKSPACE_EXTENSION[file.mimeType] ?? "",
+    previewUrl: hasPdfPreview(file.mimeType) ? `/api/export/${finalId}${query}&as=pdf` : null,
+    officeUrl: kind === "office" ? officeViewerUrl(file, streamUrl, origin) : null,
+    renderedHtml,
+  };
+}

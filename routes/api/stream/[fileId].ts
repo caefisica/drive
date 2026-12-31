@@ -1,7 +1,7 @@
 import { defineHandler } from "void";
-import { parseDriveIdx } from "#src/config";
-import { verifyStreamToken } from "#src/services/crypto";
-import { streamMedia } from "#src/services/media-stream";
+import { parseDriveIdx } from "#src/server/platform/config";
+import { verifyStreamToken } from "#src/server/access/crypto";
+import { streamMedia } from "#src/server/media/media-stream";
 
 export const GET = defineHandler(async (c) => {
   const fileId = c.req.param("fileId");

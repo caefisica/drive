@@ -39,7 +39,7 @@ export const driveItems = sqliteTable(
     // The file a shortcut points at. `mimeType` holds the mime type of that target, so a shortcut to
     // a folder is listed and opened as a folder.
     shortcutTargetId: text("shortcut_target_id"),
-    // How the stream route serves an MP4 or QuickTime file, as JSON (src/services/media-layout.ts).
+    // How the stream route serves an MP4 or QuickTime file, as JSON (src/server/media/media-layout.ts).
     // Null until a layouts pass or a first view probes the file, and again once its size,
     // modification time or type changes.
     mediaLayout: text("media_layout"),
