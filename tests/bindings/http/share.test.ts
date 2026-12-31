@@ -122,8 +122,8 @@ describe("POST /api/share", () => {
 
     const first = await postShare({ driveIdx: 0, fileId: "file1" });
     const second = await postShare({ driveIdx: 0, fileId: "file1" });
-    const firstBody = await first.json<{ code: string }>();
-    const secondBody = await second.json<{ code: string }>();
+    const firstBody: { code: string } = await first.json();
+    const secondBody: { code: string } = await second.json();
 
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
@@ -143,7 +143,9 @@ describe("POST /api/share", () => {
       postShare({ driveIdx: 0, fileId: "file1" }),
       postShare({ driveIdx: 0, fileId: "file1" }),
     ]);
-    const codes = await Promise.all(responses.map((response) => response.json<{ code: string }>()));
+    const codes: { code: string }[] = await Promise.all(
+      responses.map((response) => response.json()),
+    );
 
     expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 201]);
     expect(codes[0].code).toBe(codes[1].code);
@@ -181,7 +183,7 @@ describe("GET /s/:code", () => {
   it("redirects to the object's current browse path with no browser caching", async () => {
     await seedFile();
     const created = await postShare({ driveIdx: 0, fileId: "file1" });
-    const { code } = await created.json<{ code: string }>();
+    const { code }: { code: string } = await created.json();
 
     const response = await request(`/s/${code}`);
 
@@ -193,7 +195,7 @@ describe("GET /s/:code", () => {
   it("shares a folder to its trailing-slash browse path", async () => {
     await seedFile();
     const created = await postShare({ driveIdx: 0, fileId: "folder1" });
-    const { code } = await created.json<{ code: string }>();
+    const { code }: { code: string } = await created.json();
 
     const response = await request(`/s/${code}`);
 

@@ -471,7 +471,7 @@ describe("GET /embed/:fileId", () => {
     for (const [label, id, kind, pageUrl] of played) {
       const response = await embedApp.request(`/embed/${id}?autoplay=1`, {}, env());
       expect(response.status, label).toBe(200);
-      const props = await response.json<{ embed: EmbedPage; autoplay: boolean }>();
+      const props: { embed: EmbedPage; autoplay: boolean } = await response.json();
       expect(props.embed, label).toMatchObject({ file: { id, kind }, pageUrl });
       expect(props.embed.streamUrl, label).toMatch(new RegExp(`^/api/stream/${id}\\?d=0&t=.+`));
       expect(props.autoplay, label).toBe(true);

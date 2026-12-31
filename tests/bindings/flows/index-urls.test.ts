@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
+import type { KVNamespace } from "void/cloudflare";
 
 import cron from "../../../crons/sync";
 import crawl from "../../../queues/crawl";
@@ -177,7 +178,7 @@ async function urlsOfIndex(): Promise<Record<string, string>> {
 // The URL names a visitor sees in a folder, from the page loader.
 async function listedUrlNames(path: string): Promise<string[]> {
   const response = await request(pathApp, path);
-  const { page } = await response.json<{ page: { items: Array<{ urlName: string }> } }>();
+  const { page }: { page: { items: Array<{ urlName: string }> } } = await response.json();
 
   return page.items.map((item) => item.urlName);
 }

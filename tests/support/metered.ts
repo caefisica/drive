@@ -1,3 +1,5 @@
+import type { D1DatabaseSession } from "void/cloudflare";
+
 // D1 bills `meta.rows_read` and `meta.rows_written` of every statement. A meter adds them up over
 // every statement run through the binding, a batch or a session.
 export type Meter = { rowsRead: number; rowsWritten: number };

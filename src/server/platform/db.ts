@@ -10,6 +10,7 @@ import {
   type Compilable,
   type Generated,
 } from "kysely";
+import type { D1DatabaseSession } from "void/cloudflare";
 
 import type { crawlPending, driveItems, folderPasswords, shareLinks, syncState } from "#db/schema";
 

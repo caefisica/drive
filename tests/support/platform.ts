@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import { createTestEnv, type TestEnv } from "void/testing";
+import type { KVNamespace, RateLimit } from "void/cloudflare";
 
 type Bindings = {
   DB: D1Database;

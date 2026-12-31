@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { CloudEnv } from "void";
+import type { KVNamespace } from "void/cloudflare";
 
 import { all, db } from "#src/server/platform/db";
 import { signUnlockCookie } from "#src/server/access/crypto";
@@ -152,7 +153,7 @@ async function render(
 // Void fixes a page component's prop keys at its first render, so every answer of a page loader
 // must have the same keys: exactly `page`.
 async function pageOf<T = Record<string, unknown>>(response: Response): Promise<T> {
-  const body = await response.json<Record<string, unknown>>();
+  const body: Record<string, unknown> = await response.json();
   expect(Object.keys(body)).toEqual(["page"]);
   return body.page as T;
 }

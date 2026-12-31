@@ -101,11 +101,12 @@ export async function streamMedia(
   if (wanted) headers.set("Content-Range", `bytes ${start}-${end}/${item.size}`);
 
   // A stream of unknown length goes out chunked, which some players refuse for a range answer.
-  // FixedLengthStream exists only on Workers; tests run on Node.
-  const sized =
-    typeof FixedLengthStream === "function"
-      ? body.pipeThrough(new FixedLengthStream(length))
-      : body;
+  // FixedLengthStream exists only on Workers; tests run on Node. It is a runtime global there
+  // that Void no longer declares, so the constructor comes off globalThis.
+  const fixedLength = (
+    globalThis as { FixedLengthStream?: new (length: number) => TransformStream }
+  ).FixedLengthStream;
+  const sized = fixedLength ? body.pipeThrough(new fixedLength(length)) : body;
   return new Response(sized, { status: wanted ? 206 : 200, headers });
 }
 
