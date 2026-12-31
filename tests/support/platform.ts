@@ -1,6 +1,6 @@
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { fileURLToPath } from "node:url";
 
-import { applyMigrations } from "./migrations";
+import { createTestEnv, type TestEnv } from "void/testing";
 
 type Bindings = {
   DB: D1Database;
@@ -10,10 +10,13 @@ type Bindings = {
 };
 
 // The state lives on globalThis because the setup file resets the module registry between files.
+// The booted env keeps the first file's limiter instances, so they must be shared too.
 const shared = globalThis as {
-  __booted?: Promise<Bindings>;
+  __booted?: Promise<{ env: TestEnv; bindings: Bindings }>;
   __bindings?: Bindings;
   __held?: Set<object>;
+  __unlockLimiter?: Limiter;
+  __shareLimiter?: Limiter;
 };
 const held = (shared.__held ??= new Set());
 
@@ -41,47 +44,47 @@ function holding<T extends object>(target: T): T {
   });
 }
 
+// void/testing does not provide rate-limit bindings, so the tests count fixed windows in Node,
+// as Cloudflare's simple limits do. The windows must be emptied between files with the tables.
+type Limiter = {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+  clear(): void;
+};
+
+function fixedWindowLimiter(limit: number, periodSeconds: number): Limiter {
+  const windows = new Map<string, number>();
+
+  return {
+    limit({ key }: { key: string }): Promise<{ success: boolean }> {
+      const window = Math.floor(Date.now() / 1000 / periodSeconds);
+      const id = `${window}:${key}`;
+      const count = (windows.get(id) ?? 0) + 1;
+      windows.set(id, count);
+
+      return Promise.resolve({ success: count <= limit });
+    },
+    clear: () => windows.clear(),
+  };
+}
+
+const unlockLimiter = (shared.__unlockLimiter ??= fixedWindowLimiter(10, 60));
+const shareLimiter = (shared.__shareLimiter ??= fixedWindowLimiter(30, 60));
+
 function boot() {
   shared.__booted ??= (async () => {
-    const mf = new Miniflare(
-      convertV4MiniflareOptions({
-        modules: true,
-        script: "export default {}",
-        compatibilityDate: "2026-08-30",
-        d1Databases: ["DB"],
-        kvNamespaces: ["KV"],
-        ratelimits: {
-          UNLOCK_LIMITER: { namespace_id: "1001", simple: { limit: 10, period: 60 } },
-          SHARE_LIMITER: { namespace_id: "1002", simple: { limit: 30, period: 60 } },
-        },
-      }),
-    );
-    const env = (await mf.getBindings()) as unknown as Bindings;
-    const bindings = { ...env, DB: holding(env.DB) };
-    await applyMigrations(bindings.DB);
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    const env = await createTestEnv({
+      root,
+      vars: { UNLOCK_LIMITER: unlockLimiter, SHARE_LIMITER: shareLimiter },
+    });
+    const raw = env.env as unknown as Bindings;
+    const bindings = { ...raw, DB: holding(raw.DB) };
 
     // Never disposed: the worker process owns workerd and takes it down when it exits.
-    return bindings;
+    return { env, bindings };
   })();
 
   return shared.__booted;
-}
-
-async function clean({ DB, KV }: Bindings) {
-  // A virtual table and its shadow tables refuse DELETE. Triggers on the content table empty them.
-  const { results } = await DB.prepare(
-    `SELECT name FROM sqlite_master t WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'
-       AND NOT EXISTS (SELECT 1 FROM sqlite_master v WHERE v.sql LIKE 'CREATE VIRTUAL TABLE%'
-         AND (t.name = v.name OR t.name LIKE v.name || '\\_%' ESCAPE '\\'))`,
-  ).all<{ name: string }>();
-  await DB.batch(results.map(({ name }) => DB.prepare(`DELETE FROM \`${name}\``)));
-
-  let cursor: string | undefined;
-  do {
-    const page = await KV.list({ cursor });
-    await Promise.all(page.keys.map(({ name }) => KV.delete(name)));
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
 }
 
 // Gives the calling file empty D1 tables and an empty KV namespace. The files run in one worker
@@ -89,8 +92,14 @@ async function clean({ DB, KV }: Bindings) {
 export async function openPlatform() {
   // The previous file's calls have settled, so its objects may be freed.
   held.clear();
-  shared.__bindings = await boot();
-  await clean(shared.__bindings);
+  const { env, bindings: booted } = await boot();
+
+  // reset() empties every binding it created, including the FTS shadow tables, but not the
+  // limiters the tests own in Node.
+  await env.reset();
+  unlockLimiter.clear();
+  shareLimiter.clear();
+  shared.__bindings = booted;
 }
 
 export function bindings(): Bindings {

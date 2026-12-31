@@ -65,9 +65,11 @@ they share. The binding project is selected by directory in
 [vite.config.ts](../vite.config.ts), so a new `tests/bindings/**/*.test.ts` file
 joins it without a manual list.
 
-Binding tests run against a local D1 database and KV that Miniflare provides,
-with the migrations applied. The Drive is either mocked or the in-memory
-[fake Drive](../tests/support/fake-drive.ts).
+Binding tests run against the local D1 database and KV that `createTestEnv` from
+`void/testing` boots, migrates and resets between files. The rate-limit
+bindings, which `void/testing` does not provide, are fixed-window stubs in
+[tests/support/platform.ts](../tests/support/platform.ts). The Drive is either
+mocked or the in-memory [fake Drive](../tests/support/fake-drive.ts).
 [tests/bindings/flows/index-urls.test.ts](../tests/bindings/flows/index-urls.test.ts)
 runs the crawl consumer, the cron, the webhook, the page loaders and search
 together against the fake Drive, with the writers interleaved.

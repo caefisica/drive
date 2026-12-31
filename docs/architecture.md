@@ -77,7 +77,7 @@ queue ── queues/crawl.ts ───── server/sync/sync-crawl.ts, sync-sub
 | `crons/sync.ts`                           | Calls `syncDrive` for every drive on a schedule, then queues a layouts pass for a drive with MP4s that have no layout.                                      |
 | `queues/crawl.ts`                         | Full crawl of a drive (a start, then steps of up to 20 folders, each queuing the next), the feed's subtree steps and the layouts pass.                      |
 | `scripts/set-password.ts`                 | CLI that hashes a folder password and stores it in D1 through `scripts/store-password.ts`.                                                                  |
-| `tests/`                                  | Unit, render, binding, script and end-to-end-flow tests. `tests/support/` holds the in-memory Drive, Miniflare bindings and table helpers.                  |
+| `tests/`                                  | Unit, render, binding, script and end-to-end-flow tests. `tests/support/` holds the in-memory Drive, the `void/testing` platform and table helpers.         |
 
 ## Viewing a path
 
@@ -457,6 +457,14 @@ application module that imports Drizzle types, to derive the Kysely table types
 from the schema. Application modules write queries with Kysely, so recursive
 CTEs, `CROSS JOIN` ordering and JSON parameters stay type-checked instead of
 becoming SQL fragments. The camel-case plugin maps `driveIdx` to `drive_idx`.
+
+This deviates consciously from Void's blessed path, `db` from `void/db`, a
+schema-aware Drizzle client. Drizzle has no recursive CTE support, and the path
+walk and the subtree delete are recursive CTEs, so on `void/db` the most
+delicate queries in the index would become unchecked `sql` text. The simple
+queries, where Drizzle would be typed, are already typed here through the same
+schema. Re-evaluate if Drizzle models recursive CTEs; until then the deviation
+is the type-safe option, not an accident to align away.
 
 D1 bills and caps the rows a query reads, and it keeps no table statistics. The
 planner therefore guesses a join order. A guess that put `drive_items` in the
