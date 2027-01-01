@@ -6,7 +6,11 @@
     "preview_urls": true,
     "routes": [],
     "observability": {
-      "enabled": true
+      "enabled": true,
+      "redact_query_string": true,
+      "issues": {
+        "enabled": true
+      }
     },
     "ratelimits": [
       {
@@ -33,7 +37,11 @@
     "preview_urls": true,
     "routes": [],
     "observability": {
-      "enabled": true
+      "enabled": true,
+      "redact_query_string": true,
+      "issues": {
+        "enabled": true
+      }
     },
     "ratelimits": [
       {
@@ -69,5 +77,5 @@
       }
     ]
   },
-  "text": "{\n  \"name\": \"drive\",\n  \"workers_dev\": true,\n  \"preview_urls\": true,\n  \"routes\": [],\n  \"observability\": {\n    \"enabled\": true\n  },\n  \"ratelimits\": [\n    {\n      \"name\": \"UNLOCK_LIMITER\",\n      \"namespace_id\": \"1001\",\n      \"simple\": {\n        \"limit\": 10,\n        \"period\": 60\n      }\n    },\n    {\n      \"name\": \"SHARE_LIMITER\",\n      \"namespace_id\": \"1002\",\n      \"simple\": {\n        \"limit\": 30,\n        \"period\": 60\n      }\n    }\n  ],\n  \"account_id\": \"165a663123262d8ba6c08e92cff7e056\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"drive-db\",\n      \"database_id\": \"0cc8987c-48ee-4737-b9a4-5d0b365298a8\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"kv_namespaces\": [\n    {\n      \"binding\": \"KV\",\n      \"id\": \"8477960ffeb4403ab713ba745f634507\"\n    }\n  ]\n}\n"
+  "text": "{\n  \"name\": \"drive\",\n  \"workers_dev\": true,\n  \"preview_urls\": true,\n  \"routes\": [],\n  \"observability\": {\n    \"enabled\": true,\n    \"redact_query_string\": true,\n    \"issues\": {\n      \"enabled\": true\n    }\n  },\n  \"ratelimits\": [\n    {\n      \"name\": \"UNLOCK_LIMITER\",\n      \"namespace_id\": \"1001\",\n      \"simple\": {\n        \"limit\": 10,\n        \"period\": 60\n      }\n    },\n    {\n      \"name\": \"SHARE_LIMITER\",\n      \"namespace_id\": \"1002\",\n      \"simple\": {\n        \"limit\": 30,\n        \"period\": 60\n      }\n    }\n  ],\n  \"account_id\": \"165a663123262d8ba6c08e92cff7e056\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"drive-db\",\n      \"database_id\": \"0cc8987c-48ee-4737-b9a4-5d0b365298a8\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"kv_namespaces\": [\n    {\n      \"binding\": \"KV\",\n      \"id\": \"8477960ffeb4403ab713ba745f634507\"\n    }\n  ]\n}\n"
 }
