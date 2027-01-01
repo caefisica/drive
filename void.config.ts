@@ -31,7 +31,7 @@ export default defineConfig({
     workers_dev: true,
     preview_urls: true,
     routes: [],
-    observability: { enabled: true },
+    observability: { enabled: true, redact_query_string: true, issues: { enabled: true } },
     // Password guesses per visitor, folder and minute. Each guess costs a PBKDF2 hash. A short-link
     // open or create is limited per visitor and action; invented codes otherwise turn into D1 lookups.
     ratelimits: [
